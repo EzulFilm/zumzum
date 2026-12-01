@@ -24,6 +24,25 @@ def test_onsets_find_each_kick():
     assert np.max(np.abs(on - times)) < .015
 
 
+def test_kicks_are_told_from_snares_with_low_bleed():
+    """kicks on the beat, snares on the off-beats with a 180 Hz body and 80 Hz bleed 14 dB under the kick: only the
+    kicks are counted"""
+    kt = np.arange(.5, 7.5, 1.0)
+    st = kt + .5
+    y = _kick_train(8, kt)
+    rng = np.random.default_rng(11)
+    t = np.arange(int(.2 * SR)) / SR
+    from scipy.signal import butter, sosfiltfilt
+    body = np.sin(2 * np.pi * 180 * t) * np.exp(-t / .04) * .6
+    bleed = np.sin(2 * np.pi * 80 * t) * np.exp(-t / .05) * 10 ** (-14 / 20)
+    noise = sosfiltfilt(butter(2, 2000, "highpass", fs=SR, output="sos"), rng.standard_normal(len(t))) * np.exp(-t / .05) * .3
+    for a in st:
+        i = int(a * SR); y[i:i + len(t)] += (body + bleed + noise)[:len(y) - i]
+    r = PR.kick_bass(y, .2 * np.sin(2 * np.pi * 62 * np.arange(len(y)) / SR), SR)
+    assert r["kicks"] == len(kt)
+    assert np.max(np.abs(r["onsets"] - kt)) < .015
+
+
 def test_kick_bass_reads_a_known_sidechain_dip():
     """a 62 Hz bass whose gain drops 6 dB for 100 ms at each kick (a sidechain duck) reads ~6 dB; without it ~0"""
     times = np.arange(.5, 7.5, .5)
@@ -102,10 +121,59 @@ def test_sheet_draws_and_returns_the_measures(tmp_path):
     bass = .3 * np.sin(2 * np.pi * 62 * t)
     lead = .1 * np.sin(2 * np.pi * 880 * t)
     parts = dict(drums=np.vstack([kick, kick]), bass=np.vstack([bass, bass]), vocals=np.vstack([lead, .5 * lead]))
-    res = PR.production_sheet(tmp_path / "p.png", [("a", parts, SR), ("b", parts, SR)], "t")
+    res, lay = PR.production_sheet(tmp_path / "p.png", [("a", parts, SR), ("b", parts, SR)], "t")
     assert (tmp_path / "p.png").stat().st_size > 20000
     assert len(res) == 2 and res[0][1]["kick_bass"]["kicks"] == len(times)
     assert res[0][1]["parts"]["vocals"]["position"] < 0              # louder on the left
+    for j in (0, 1):                                                  # both time rows of a column: one time axis
+        rows = {r: (x0, x1, xl) for r, jj, x0, x1, xl in lay if jj == j and r in ("kick_bass", "masking")}
+        assert rows["kick_bass"] == rows["masking"]
+
+
+def test_map_grid_places_a_burst_at_its_time_and_band():
+    """a 1.1-1.8 kHz noise burst from 2.0 to 3.0 s: on the drawn grid the burst's band reaches -6 dB of its peak at
+    2.0 and 3.0 s (half the window inside), and the bands below 700 Hz stay 40+ dB under"""
+    rng = np.random.default_rng(8)
+    # a steady 1.4 kHz tone (band noise fluctuates frame to frame, which moved the -6 dB points 49-76 ms inward), with
+    # 5 ms fades (an abrupt edge is a broadband click: it read -26 dB at 300 Hz)
+    y = np.zeros(SR * 5)
+    burst = .3 * np.sin(2 * np.pi * 1400 * np.arange(SR) / SR)
+    ramp = int(.005 * SR)
+    burst[:ramp] *= np.linspace(0, 1, ramp); burst[-ramp:] *= np.linspace(1, 0, ramp)
+    y[2 * SR:3 * SR] = burst
+    t, te, fc, fe, B = PR.map_grid(y, SR)
+    assert abs(t[0]) < 1e-9 and np.allclose(np.diff(te), PR.MAP_HOP_S, atol=1e-4)
+    k = int(np.argmin(np.abs(fc - 1400)))
+    on = t[B[k] > B[k].max() - 6]
+    # the -6 dB points (half the window inside) at 2.0 and 3.0 s, within one 25 ms frame, and symmetric
+    assert abs(on[0] - 2.0) <= .025 and abs(on[-1] - 3.0) <= .025
+    assert abs((on[0] + on[-1]) / 2 - 2.5) <= .0125
+    assert B[fc < 700].max() < B[k].max() - 40
+    assert np.all((fe[:-1] < fc) & (fc < fe[1:]))
+
+
+def test_pileup_grid_reads_plus_3_where_two_equal_parts_meet():
+    rng = np.random.default_rng(9)
+    a, b = np.zeros(SR * 5), np.zeros(SR * 5)
+    a[2 * SR:3 * SR] = _band_noise(rng, 1100, 1800, 1)
+    b[2 * SR:3 * SR] = _band_noise(rng, 1100, 1800, 1)
+    b *= np.sqrt(np.mean(a ** 2) / np.mean(b ** 2))
+    g = PR.pileup(dict(a=a, b=b), SR)["grid"]
+    k = int(np.argmin(np.abs(g["f"] - 1400)))
+    mid = (g["t"] > 2.2) & (g["t"] < 2.8)
+    # per cell, the louder of two fluctuating noises sits above their mean, so "sum minus loudest" reads below the
+    # long-term 3.0 dB (tested above): about 2.2 with 75 ms smoothing
+    assert 1.8 < np.nanmedian(g["map"][k, mid]) < 3.01
+    assert np.all(np.isnan(g["map"][:, g["t"] < 1.8]))                   # silence draws as silence
+
+
+def test_stems_sheet_rows_share_time_and_frequency_axes(tmp_path):
+    rng = np.random.default_rng(10)
+    parts = dict(a=rng.standard_normal((2, SR * 4)) * .1, b=rng.standard_normal((2, SR * 4)) * .05)
+    lay = PR.stems_sheet(tmp_path / "s.png", parts, SR, "t", dur=4.0)["layout"]
+    assert len({(x0, x1) for x0, x1, _, _ in lay}) == 1                  # spectrograms + pile-up: one width
+    assert all(abs(xl[0]) < 1e-9 and abs(xl[1] - 4.0) < 1e-9 for _, _, xl, _ in lay)
+    assert len({tuple(np.round(yl, 6)) for _, _, _, yl in lay}) == 1     # and one log-frequency range
 
 
 def _band_noise(rng, lo, hi, s=4):
