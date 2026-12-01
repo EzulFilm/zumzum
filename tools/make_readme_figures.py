@@ -106,7 +106,7 @@ def program_figure():
     xb, sr = load(OUT / name / b, 0, 20)
     xa, _ = load(OUT / name / a, 0, 20)
     Sb, f, t = pretty_spec(xb, sr)
-    Sa, _, _ = pretty_spec(xa, sr)
+    Sa, fa, ta = pretty_spec(xa, sr)
     top = np.percentile(Sb, 99.7)
     res = {c["name"]: c["value"] for c in json.loads((OUT / name / "results.json").read_text())["checks"]}
     code_h = 0.45 + 0.25 * len(lines)
@@ -116,10 +116,11 @@ def program_figure():
                           top=1 - 0.45 / H, bottom=0.5 / H, wspace=0.03, hspace=0.95 / 4.6)
     ax_b, ax_a = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[0, 2])
     pretty_panel(ax_b, Sb, f, t, top, "before: Edison wax cylinder, 1888")
-    pretty_panel(ax_a, Sa, f, t, top, f"after: hiss in a pause {-res['hiss_down']:.0f} dB, words band "
+    pretty_panel(ax_a, Sa, fa, ta, top, f"after: hiss in a pause {-res['hiss_down']:.0f} dB, words band "
                                 f"{res['words_kept']:+.1f} dB (measured)")
     for ax in (ax_b, ax_a):
         ax.set_xlabel("time (s)", color="#9aa0ac")
+        ax.set_xlim(0, max(t[-1], ta[-1]))                   # one time axis for before and after
     ax_b.set_ylabel("Hz", color="#9aa0ac")
     arrow = fig.add_subplot(gs[0, 1])
     arrow.axis("off")
@@ -140,10 +141,12 @@ def examples_figure():
     fig, axes = plt.subplots(len(rows), 2, figsize=(16, 2.7 * len(rows) + 0.8), facecolor=BG, squeeze=False)
     for i, (name, b, a, title, prog) in enumerate(rows):
         Sb, f, t, _ = spec(OUT / name / b, 20)
-        Sa, _, _, _ = spec(OUT / name / a, 20)
+        Sa, fa, ta, _ = spec(OUT / name / a, 20)
         top = np.percentile(Sb, 99.9)
         pretty_panel(axes[i][0], Sb, f, t, top, f"{title}  (before)")
-        pretty_panel(axes[i][1], Sa, f, t, top, f"after: examples/{prog}")
+        pretty_panel(axes[i][1], Sa, fa, ta, top, f"after: examples/{prog}")
+        for ax in axes[i]:
+            ax.set_xlim(0, max(t[-1], ta[-1]))
         axes[i][0].set_ylabel("Hz", color="#9aa0ac")
     for ax in axes[-1]:
         ax.set_xlabel("time (s)", color="#9aa0ac")

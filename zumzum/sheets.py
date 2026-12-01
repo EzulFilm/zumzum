@@ -27,6 +27,8 @@ from scipy import signal  # noqa: E402
 
 BG, FG = "#0d0f14", "#d8dbe2"
 FLOOR = "#030409"  # the colour of silence in a spectrogram (bottom of zz_cmap)
+# the multi-resolution levels make steady noise read the same in every band, so a pure tone does not read true dBFS
+LEVEL_LABEL = "dB, noise-ref. (tones +6 <400 Hz, -6 >3 kHz)"
 
 
 def _spec(a, sr, size=4096, hop=256):
@@ -38,6 +40,23 @@ def _spec(a, sr, size=4096, hop=256):
         S = S + np.abs(Z) ** 2
     S = 4 * S / x.shape[0]  # scipy scales by 1 / sum(window): a full-scale sine reads 0 dB in its peak bin
     return 10 * np.log10(S + 1e-16), f, t
+
+
+def wave_envelope(x, sr, t0, t1, n=3000):
+    """Peak envelope of every channel between t0 and t1 in n buckets: (bucket start times, low, high).
+
+    Every sample counts (a single-sample click shows) and each channel is kept (a side-only signal, L = -R, does not
+    cancel to a flat line as the channel mean would)."""
+    x = np.atleast_2d(x)
+    a, b = int(t0 * sr), min(x.shape[1], int(np.ceil(t1 * sr)))
+    seg = x[:, a:b]
+    if seg.shape[1] == 0:
+        return np.zeros(0), np.zeros(0), np.zeros(0)
+    n = max(1, min(n, seg.shape[1]))
+    edges = np.linspace(0, seg.shape[1], n + 1).astype(int)
+    lo = np.minimum.reduceat(seg.min(0), edges[:-1])
+    hi = np.maximum.reduceat(seg.max(0), edges[:-1])
+    return (a + edges[:-1]) / sr, lo, hi
 
 
 def _style(ax):
@@ -244,23 +263,24 @@ def sheet(path, before, after, sr, title, checks, program_name, fmax=8000, zoom=
     widths = [3, 2] if zoom else [1]
     gs = fig.add_gridspec(4, ncol, height_ratios=[1, 2.2, 2.2, 2.2], width_ratios=widths, hspace=0.32, wspace=0.16,
                           left=0.06, right=0.92, top=0.93, bottom=0.07 + 0.017 * len(checks))
+    layout = []
     for j, (t0, t1, f0, f1, log) in enumerate(cols):
         f, t, Sb, Sa, Cb, Ca = grids[j]
         ax = fig.add_subplot(gs[0, j])
+        wave_ax = ax
         _style(ax)
-        ts = np.arange(b.shape[1]) / sr
-        step = max(1, int((t1 - t0) * sr / 6000))
-        sl = slice(int(t0 * sr), int(t1 * sr), step)
-        ax.plot(ts[sl], b.mean(axis=0)[sl], color="#7a808c", lw=0.6, label="before")
-        ta = np.arange(a.shape[1]) / sr  # after may differ in length (speed, cut, crop)
-        ax.plot(ta[sl], a.mean(axis=0)[sl], color="#4fc7b0", lw=0.6, alpha=0.9, label="after")
+        lim = 1e-3
+        for w, col, al in ((b, "#7a808c", 1.0), (a, "#4fc7b0", 0.75)):  # after may differ in length
+            tw, lo, hi = wave_envelope(w, sr, t0, t1)
+            if tw.size:
+                ax.fill_between(tw, lo, hi, step="post", color=col, alpha=al, lw=0)
+                lim = max(lim, np.abs(lo).max(), np.abs(hi).max())
         ax.set_xlim(t0, t1)
         # both waveforms fit: an after made louder (gain, loudness) must not run off the plot
-        lim = max([1e-3] + [np.abs(w).max() for w in (b.mean(axis=0)[sl], a.mean(axis=0)[sl]) if w.size]) * 1.05
-        ax.set_ylim(-lim, lim)
+        ax.set_ylim(-lim * 1.05, lim * 1.05)
         ax.set_yticks([])
-        ax.set_title("waveform: before (grey), after (teal)" + ("" if j == 0 else "  [zoom]"), fontsize=10, loc="left",
-                     color=FG)
+        ax.set_title("waveform, peak envelope of all channels: before (grey), after (teal)" + ("" if j == 0 else "  [zoom]"),
+                     fontsize=10, loc="left", color=FG)
         # change map only where both signals exist and something was there to change
         both = np.isfinite(Cb) & np.isfinite(Ca)
         ch = np.where(both, np.where(np.maximum(Cb, Ca) > vmin + 10, Ca - Cb, 0.0), np.nan)
@@ -288,15 +308,23 @@ def sheet(path, before, after, sr, title, checks, program_name, fmax=8000, zoom=
                     cb.set_ticks(keep)
                 cb.ax.tick_params(colors=FG, labelsize=8)
                 cb.outline.set_edgecolor("#444a56")
-                cb.set_label("dB change" if i == 2 else "dBFS", color=FG, fontsize=9)
+                cb.set_label("dB change" if i == 2 else LEVEL_LABEL, color=FG, fontsize=9)
+                if i == 0:  # the waveform row gives up the same width, so all four rows share one time axis
+                    fig.colorbar(im, ax=wave_ax, pad=0.01, fraction=0.03).ax.set_visible(False)
     fig.suptitle(title, color=FG, fontsize=14, x=0.06, y=0.99, ha="left", parse_math=False)
     fig.text(0.06, 0.957, f"program: {program_name}", color="#9aa0ac", fontsize=10, parse_math=False)
     lines = [f"{'PASS' if c['pass'] else 'FAIL'}  {c['name']}: {c['text']}" for c in checks]
     for k, line in enumerate(lines):
         fig.text(0.06, 0.012 + 0.017 * (len(lines) - 1 - k), line, fontsize=10, family="monospace", parse_math=False,
                  color="#8fe388" if line.startswith("PASS") else "#ff8a80")
+    fig.canvas.draw()
+    for ax in fig.axes:
+        if ax.get_visible() and ax.get_label() != "<colorbar>":
+            bb = ax.get_position()
+            layout.append((round(bb.x0, 4), round(bb.x1, 4), ax.get_xlim()))
     fig.savefig(path, dpi=90, facecolor=BG)
     plt.close(fig)
+    return layout
 
 
 # ------------------------------------------------------------------------------------------- display panels
