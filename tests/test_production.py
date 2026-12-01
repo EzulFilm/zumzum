@@ -1,0 +1,148 @@
+"""zumzum.production: every measure on signals whose answer is known."""
+
+import numpy as np
+
+from zumzum import production as PR
+
+SR = 44100
+
+
+def _kick_train(dur, times, f=55.0):
+    y = np.zeros(int(dur * SR))
+    t = np.arange(int(.25 * SR)) / SR
+    hit = np.sin(2 * np.pi * f * t) * np.exp(-t / .06)
+    for a in times:
+        i = int(a * SR)
+        y[i:i + len(hit)] += hit[:len(y) - i]
+    return y
+
+
+def test_onsets_find_each_kick():
+    times = np.arange(.5, 7.5, .5)
+    on = PR.onset_times(_kick_train(8, times), SR)
+    assert len(on) == len(times)
+    assert np.max(np.abs(on - times)) < .015
+
+
+def test_kick_bass_reads_a_known_sidechain_dip():
+    """a 62 Hz bass whose gain drops 6 dB for 100 ms at each kick (a sidechain duck) reads ~6 dB; without it ~0"""
+    times = np.arange(.5, 7.5, .5)
+    kick = _kick_train(8, times)
+    t = np.arange(len(kick)) / SR
+    g = np.ones_like(t)
+    for a in times:
+        g[(t >= a) & (t < a + .1)] = 10 ** (-6 / 20)
+    g = np.convolve(g, np.ones(int(.005 * SR)) / int(.005 * SR), "same")
+    bass = .3 * np.sin(2 * np.pi * 62 * t)
+    r = PR.kick_bass(kick, bass * g, SR)
+    assert abs(r["duck_db"] - 6.0) < 1.0 and r["kicks"] == len(times)
+    r0 = PR.kick_bass(kick, bass, SR)
+    assert abs(r0["duck_db"]) < 1.0
+
+
+def test_masking_margin_is_the_level_difference():
+    """a lead noise in 1-2 kHz with another part 6 dB under it in the same band: margin ~ +6, nothing masked;
+    with the other 12 dB over it: margin ~ -12, all masked"""
+    from scipy.signal import butter, sosfiltfilt
+    rng = np.random.default_rng(0)
+    sos = butter(6, [1100, 1800], "bandpass", fs=SR, output="sos")
+    lead = sosfiltfilt(sos, rng.standard_normal(SR * 4))
+    other = sosfiltfilt(sos, rng.standard_normal(SR * 4))
+    other *= np.sqrt(np.mean(lead ** 2) / np.mean(other ** 2))
+    r = PR.masking(lead, [other * 10 ** (-6 / 20)], SR, 1200, 1700)
+    assert abs(r["median_db"] - 6.0) < 1.0 and r["masked"] == 0 and r["on_top"] > .95
+    r = PR.masking(lead, [other * 10 ** (12 / 20)], SR, 1200, 1700)
+    assert abs(r["median_db"] + 12.0) < 1.0 and r["masked"] > .85   # two independent noises: frames scatter ~1.5 dB
+
+
+def test_space_tells_dry_from_reverberant_and_reads_rt60():
+    """clicks every second: dry reads high clarity; through an exponentially decaying noise tail with RT60 = 1.0 s
+    (at -20 dB) clarity drops below 3 dB and the tail reads ~1.0 s"""
+    rng = np.random.default_rng(1)
+    times = np.arange(.5, 9.5, 1.0)
+    y = np.zeros(SR * 10)
+    for a in times:
+        y[int(a * SR)] = 1.0
+    dry = PR.space(y + 1e-6 * rng.standard_normal(len(y)), SR)
+    t = np.arange(int(1.5 * SR)) / SR
+    ir = rng.standard_normal(len(t)) * 10 ** (-3 * t / 1.0)        # -60 dB at 1.0 s
+    ir[0] = 0.0
+    from scipy.signal import fftconvolve
+    wet = y + .1 * fftconvolve(y, ir)[:len(y)]
+    r = PR.space(wet, SR)
+    assert dry["clarity_db"] > 20
+    assert r["clarity_db"] < 3 and abs(r["tail_rt60_s"] - 1.0) < .2
+
+
+def test_density_crest_of_known_waveforms():
+    t = np.arange(SR * 2) / SR
+    s = np.sin(2 * np.pi * 220 * t)
+    assert abs(PR.density(s, SR)["crest_db"] - 3.01) < .05             # a sine: sqrt 2
+    sq = np.tanh(6 * s)                                                 # hard saturation: nearly square
+    assert PR.density(sq, SR)["crest_db"] < 1.0
+    n = np.random.default_rng(2).standard_normal(SR * 2)
+    assert 9 < PR.density(n, SR)["crest_db"] < 13                       # Gaussian noise, 2205-sample frames
+
+
+def test_pan_reads_a_constant_power_position():
+    n = np.random.default_rng(3).standard_normal(SR * 3)
+    for p in (-1.0, -0.5, 0.0, 0.5, 1.0):
+        a = (p + 1) * np.pi / 4
+        r = PR.pan(np.vstack([n * np.cos(a), n * np.sin(a)]), SR)
+        assert abs(r["position"] - p) < .02
+    assert PR.pan(np.vstack([n, n]), SR)["width_db"] < -100                    # mono: no side
+    m = np.random.default_rng(4).standard_normal(SR * 3)
+    assert abs(PR.pan(np.vstack([n, m]), SR)["width_db"]) < .3                # independent L / R: side = mid
+
+
+def test_sheet_draws_and_returns_the_measures(tmp_path):
+    times = np.arange(.5, 7.5, .5)
+    kick = _kick_train(8, times)
+    t = np.arange(len(kick)) / SR
+    bass = .3 * np.sin(2 * np.pi * 62 * t)
+    lead = .1 * np.sin(2 * np.pi * 880 * t)
+    parts = dict(drums=np.vstack([kick, kick]), bass=np.vstack([bass, bass]), vocals=np.vstack([lead, .5 * lead]))
+    res = PR.production_sheet(tmp_path / "p.png", [("a", parts, SR), ("b", parts, SR)], "t")
+    assert (tmp_path / "p.png").stat().st_size > 20000
+    assert len(res) == 2 and res[0][1]["kick_bass"]["kicks"] == len(times)
+    assert res[0][1]["parts"]["vocals"]["position"] < 0              # louder on the left
+
+
+def _band_noise(rng, lo, hi, s=4):
+    from scipy.signal import butter, sosfiltfilt
+    return sosfiltfilt(butter(6, [lo, hi], "bandpass", fs=SR, output="sos"), rng.standard_normal(SR * s))
+
+
+def test_pileup_reads_one_owner_and_two_equal_parts():
+    """two equal noises in the same band combine +3.0 dB over the loudest; a part alone in its band reads 0"""
+    rng = np.random.default_rng(5)
+    a, b, low = _band_noise(rng, 1100, 1800), _band_noise(rng, 1100, 1800), _band_noise(rng, 110, 180)
+    b *= np.sqrt(np.mean(a ** 2) / np.mean(b ** 2))
+    r = PR.pileup(dict(a=a, b=b, low=low), SR)
+    k1250 = int(np.argmin(np.abs(r["bands"] - 1250)))
+    k125 = int(np.argmin(np.abs(r["bands"] - 125)))
+    assert abs(r["long_term_db"][k1250] - 3.01) < .2 and r["sharing"][k1250] == 2
+    assert abs(r["long_term_db"][k125]) < .2 and r["sharing"][k125] == 1
+
+
+def test_room_by_band_reads_a_known_decay_in_every_octave():
+    """clicks through a noise tail decaying 60 dB in 0.8 s at all frequencies: each octave 250 Hz - 4 kHz ~0.8 s"""
+    from scipy.signal import fftconvolve
+    rng = np.random.default_rng(6)
+    y = np.zeros(SR * 12)
+    for a in np.arange(.5, 11.5, 1.0):
+        y[int(a * SR)] = 1.0
+    t = np.arange(int(1.2 * SR)) / SR
+    ir = rng.standard_normal(len(t)) * 10 ** (-3 * t / .8)
+    rm = PR.room_by_band(fftconvolve(y, ir)[:len(y)], SR)
+    for c in (250, 500, 1000, 2000, 4000):
+        assert abs(rm[c] - .8) < .15, (c, rm[c])
+
+
+def test_stems_sheet_draws(tmp_path):
+    """two independent noises 6 dB apart: the combination is 0.97 dB over the louder (10 log10(1 + 1/4))"""
+    rng = np.random.default_rng(7)
+    parts = dict(a=rng.standard_normal((2, SR * 3)) * .1, b=rng.standard_normal((2, SR * 3)) * .05)
+    res = PR.stems_sheet(tmp_path / "s.png", parts, SR, "t", dur=3.0)
+    assert (tmp_path / "s.png").stat().st_size > 20000
+    assert abs(res["long_term_pileup_db"][1000] - 0.97) < .3
