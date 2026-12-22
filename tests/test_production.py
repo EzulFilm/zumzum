@@ -216,14 +216,13 @@ def test_stems_sheet_draws(tmp_path):
     assert abs(res["long_term_pileup_db"][1000] - 0.97) < .3
 
 
-def test_hit_on_the_first_sample():
-    """a clip cut exactly on a hit: its time is 0 s, never negative (space() crashed on the empty slice)"""
+def test_clip_cut_inside_a_loud_sound():
+    """the clip starts mid-sound, dips and is hit again within 60 ms: the hit's -6 dB point is the first sample, and
+    taking the filter delay off it gave a time just under 0 s (space() then crashed on an empty slice)"""
     sr = 44100
-    n = 3 * sr
-    x = np.zeros(n)
-    for t0 in (0, sr, 2 * sr):
-        k = np.arange(n - t0) / sr
-        x[t0:] += np.sin(2 * np.pi * 80 * k) * np.exp(-k / .08)
-    on = PR.onset_times(x, sr, 40.0, 150.0)
+    t = np.arange(3 * sr) / sr
+    env = np.where(t < .010, 1.0, 0.0) + np.where(t >= .040, np.exp(-np.maximum(t - .040, 0) / .08), 0.0)
+    x = env * np.sin(2 * np.pi * 2000 * t)
+    on = PR.onset_times(x, sr, 60.0, 12000.0, rise_db=10.0)
     assert len(on) and on.min() >= 0
     PR.space(x, sr)
