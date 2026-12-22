@@ -86,7 +86,7 @@ def onset_times(x, sr, lo=40.0, hi=150.0, rise_db=8.0, min_gap_s=0.08, loud_db=3
         delay = cross(signal.sosfilt(sos, cal), .2) - .2
         zc = signal.sosfilt(sos, _mid(x))
         for n_, a in enumerate(out):
-            out[n_] = cross(zc, a) - delay
+            out[n_] = max(0.0, cross(zc, a) - delay)     # a hit on the first sample would read just under 0 s
     # one hit, one time: candidates that land within min_gap_s of the previous kept one are the same hit (a narrow
     # band's pre-ring can start a rise more than one window ahead of it)
     keep = []

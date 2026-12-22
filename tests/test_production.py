@@ -214,3 +214,16 @@ def test_stems_sheet_draws(tmp_path):
     res = PR.stems_sheet(tmp_path / "s.png", parts, SR, "t", dur=3.0)
     assert (tmp_path / "s.png").stat().st_size > 20000
     assert abs(res["long_term_pileup_db"][1000] - 0.97) < .3
+
+
+def test_hit_on_the_first_sample():
+    """a clip cut exactly on a hit: its time is 0 s, never negative (space() crashed on the empty slice)"""
+    sr = 44100
+    n = 3 * sr
+    x = np.zeros(n)
+    for t0 in (0, sr, 2 * sr):
+        k = np.arange(n - t0) / sr
+        x[t0:] += np.sin(2 * np.pi * 80 * k) * np.exp(-k / .08)
+    on = PR.onset_times(x, sr, 40.0, 150.0)
+    assert len(on) and on.min() >= 0
+    PR.space(x, sr)
