@@ -71,16 +71,23 @@ def probe(src):
     return min(LIMITS["duration_s"], LIMITS["samples"] / (ch * sr)) + 1, sr, ch
 
 
+def apart(inputs, outputs):
+    """Refuse to write over an input or to write two outputs into one file, also under another name (a link, ./)."""
+    files = [(Path(p), k < len(inputs)) for k, p in enumerate((*inputs, *outputs))]
+    for i, (a, read) in enumerate(files):
+        for b, both in files[max(i + 1, len(inputs)):]:
+            if a.resolve() == b.resolve() or (a.exists() and b.exists() and a.samefile(b)):
+                raise SystemExit(f"{b}: the output must be a different file from the {'input' if read else 'other outputs'}")
+
+
 def run(program, src, dst, sheet_path=None, title=None, overwrite=False):
     src, dst = Path(src), Path(dst)
     ext = dst.suffix.lower()
     if ext not in AUDIO and ext not in VIDEO:
         raise SystemExit(f"unknown output type {ext} (audio: {', '.join(AUDIO)}; video: {', '.join(VIDEO)})")
-    if dst.resolve() == src.resolve():
-        raise SystemExit(f"{dst}: the output must be a different file from the input")
+    outputs = (dst, dst.with_suffix(".json"), Path(str(dst) + ".zzr.json"), *((Path(sheet_path),) if sheet_path else ()))
+    apart((src, program), outputs)
     if not overwrite:
-        outputs = (dst, dst.with_suffix(".json"), Path(str(dst) + ".zzr.json"),
-                   *((Path(sheet_path),) if sheet_path else ()))
         for p in outputs:
             if p.exists():
                 raise SystemExit(f"{p} exists; pass --overwrite to replace it")

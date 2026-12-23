@@ -262,7 +262,19 @@ The record is written inside the file (WAV: a `bext` chunk naming the record's h
 it; MP3: ID3v2 `TXXX`; FLAC / Ogg: Vorbis comments; M4A / MP4: a metadata item) and next to it as
 `<output>.zzr.json`, because many services strip metadata. Embedding re-muxes without re-encoding.
 
-`tools/verify.py output [--source input]` finds the record, checks its hash, compares the decoded audio's hash with
-the recorded one and, given the source, checks its hash, runs the program again, compares the re-made output with the
-delivered one (the same hash, or a difference under -90 dB of the output) and re-measures every check (each value
-within 0.01, the same pass / fail).
+`tools/verify.py output [--source input]` finds the record, checks its hash and the program's, and compares the decoded
+audio's hash with the recorded one. Given the source it also checks the source's hash, runs the program again, compares
+the re-made output with the delivered one (the same hash, or the same length and a difference under -90 dB of the
+output), makes the whole record again and compares every field. Numbers may differ by 0.01 or one unit of their last
+digit. Not compared: the date (`made`), the commit of the code and the two file names. Encoder arguments that Zumzum does
+not write are refused.
+
+| exit code | last line |
+|---|---|
+| 0 | `VERIFIED: the recorded result is PASS` |
+| 3 | `VERIFIED: the recorded result is FAIL`: the record is true, and it says that a check or a delivery rule failed |
+| 1 | `NOT VERIFIED` |
+| 2 | `CANNOT READ`: a file or a record that cannot be read |
+
+A record has no signature. Without the source, `verify.py` only shows that the file and the record belong together:
+someone who changes both is not found out. It never says who made the file, or when.

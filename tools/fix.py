@@ -33,7 +33,7 @@ from zumzum.checker import check  # noqa: E402
 from zumzum.engine import render  # noqa: E402
 from zumzum.measure import damage, run_checks  # noqa: E402
 from zumzum.specs import SPECS, measure_all, program, verdict  # noqa: E402
-from tools.convert import ffmpeg, local, probe  # noqa: E402
+from tools.convert import apart, ffmpeg, local, probe  # noqa: E402
 
 
 ENCODER_TOL = 0.1      # a delivered level further than this from the target gets another version (encoder loss)
@@ -77,9 +77,15 @@ def fix(name, src, out_dir, sheet=True, overwrite=False):
     src, out_dir = Path(src), Path(out_dir)
     ext = s["encode"][0]
     stem = out_dir / src.stem
-    dst = stem.with_suffix(ext)
+
+    def named(end):                                                       # "talk.v2" keeps its ".v2", so talk.v1 and talk.v2 stay two files
+        return stem.with_name(stem.name + end)
+    dst = named(ext)
+    outputs = (dst, named(".json"), named(".zz"), named(ext + ".zzr.json"),
+               *((named("_sheet.png"),) if sheet else ()))
+    apart((src,), outputs)
     if not overwrite:
-        for p in (dst, stem.with_suffix(".json"), stem.with_suffix(".zz")):
+        for p in outputs:
             if p.exists():
                 raise SystemExit(f"{p} exists; pass --overwrite to replace it")
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -125,7 +131,7 @@ def fix(name, src, out_dir, sheet=True, overwrite=False):
         last = good[-1] if good else versions[-1]
         shutil.copy(kept[last["version"]][0], dst)
         y = kept[last["version"]][1]
-    stem.with_suffix(".zz").write_text(last["program"], encoding="utf-8")
+    named(".zz").write_text(last["program"], encoding="utf-8")
     short = last["info"].get("main.level", {}).get("short_by_lu") or 0.0
     warnings = [f"needs limiting to meet {name}: the peaks leave room for {last['info']['main.level']['gain_db']:+.1f} dB "
                 f"of gain, {short:.1f} LU short of the target; not applied"] if short > ENCODER_TOL else []
@@ -139,12 +145,12 @@ def fix(name, src, out_dir, sheet=True, overwrite=False):
               "channels": int(x.shape[0]), "seconds": round(x.shape[1] / sr, 1), "before": before,
               "versions": versions, "delivered": last["delivered"], "delivered_version": last["version"],
               "warnings": warnings, "record_sha256": digest, "pass": bool(ok)}
-    stem.with_suffix(".json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    named(".json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     if sheet:
         from zumzum.sheets import sheet as draw
         title = f"{src.stem[:60]} -> {name} ({'PASS' if ok else 'FAIL'})" + (
             f"  needs limiting ({short:.1f} LU short)" if warnings else "")
-        draw(stem.parent / (stem.name + "_sheet.png"), x, y, sr, title, last["checks"], str(stem.with_suffix(".zz").name),
+        draw(named("_sheet.png"), x, y, sr, title, last["checks"], str(named(".zz").name),
              fmax=8000)
     return result
 

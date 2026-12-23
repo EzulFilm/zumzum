@@ -4,6 +4,12 @@ What changed in Zumzum, newest first. The language version stays 0.1 until its f
 
 ## Not released yet
 
+- `tools/verify.py` compares every field of the repair record when you give it the source. Before, a check that was left
+  out of the record, a changed text or an extra field still read VERIFIED. It now says whether the recorded result is
+  PASS or FAIL (exit code 3 for FAIL), checks the audio of videos too, and answers with one line when a file or a record
+  can't be read. A record can no longer hand its own arguments to ffmpeg.
+- `convert.py`, `fix.py` and `batch.py` never write over an input, also not under another name of the same file, and
+  `batch.py` refuses inputs that would share one output. `fix.py` keeps the whole name of a file such as `talk.v2.wav`.
 - `tools/match.py` draws match sheets from one text file (TOML) that names the recordings, the hits and the places to
   follow. The whole file is checked first, and every mistake is listed with its place in it. There is an example with
   invented sounds in `examples/match`.

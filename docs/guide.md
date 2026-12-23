@@ -185,9 +185,11 @@ metadata.
 python tools/verify.py out/talk.mp3 --source talk.wav
 ```
 
-`verify.py` checks the record's hash, checks that the file still holds the audio the record describes, and, given
-the source, runs the program again and compares the result with the delivered audio and every recorded check. The
-format is in [docs/spec.md](spec.md), section 11.
+`verify.py` checks the record's hash and that the file still holds the audio the record describes. Given the source,
+it also runs the program again, makes the record again and compares every field. Use the source when it matters:
+without it, someone who changes the file and the record together is not found out. The last line says whether the
+record is true and whether the recorded result is PASS or FAIL. The format and the exit codes are in
+[docs/spec.md](spec.md), section 11.
 
 ## Turning sound down only
 

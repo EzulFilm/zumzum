@@ -76,8 +76,16 @@ def batch(in_dir, out_dir, spec=None, program=None, ext=".wav", jobs=4):
         raise ValueError("give exactly one of spec or program")
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    if out_dir.samefile(in_dir):
+        raise ValueError("the outputs need a folder of their own: in this one they could replace the inputs")
+    files, stems = inputs(in_dir), {"batch": ["batch.json"]}
+    for p in files:
+        stems.setdefault(p.stem.lower(), []).append(p.name)
+    twice = [", ".join(v) for v in stems.values() if len(v) > 1]
+    if twice:
+        raise ValueError("these inputs would write into the same output, rename them first: " + "; ".join(twice))
     mode, value = ("spec", spec) if spec else ("program", str(Path(program).resolve()))
-    tasks = [(mode, value, ext, str(p), str(out_dir)) for p in inputs(in_dir)]
+    tasks = [(mode, value, ext, str(p), str(out_dir)) for p in files]
     if jobs <= 1:
         rows = [one(t) for t in tasks]
     else:
@@ -126,7 +134,10 @@ def main():
     ap.add_argument("in_dir")
     ap.add_argument("out_dir")
     a = ap.parse_args()
-    s = batch(a.in_dir, a.out_dir, a.spec, a.program, a.ext, a.jobs)
+    try:
+        s = batch(a.in_dir, a.out_dir, a.spec, a.program, a.ext, a.jobs)
+    except ValueError as e:
+        ap.error(str(e))
     print(f"{s['pass']} / {s['files']} PASS; {Path(a.out_dir) / 'batch.json'}")
     sys.exit(0 if s["pass"] == s["files"] else 1)
 
