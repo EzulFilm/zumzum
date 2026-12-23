@@ -602,8 +602,9 @@ def match_sheet(path, ref, ours, sr, times, title, check=None, ref_name="referen
     PC = gram(check, sr, hop_s=hop_s, **gram_kw)[1] if check is not None and like >= .6 else None
     Ck = stack(PC, f, times, pre_s, post_s, **kw) if PC is not None else None
     lb = list(labels) if labels is not None else [str(i + 1) for i in range(len(times))]
-    seen = windows.measure(places, (ref, ours, check if PC is not None else None), sr, times, lb, ref_cents)
     res = compare_hits(R, O, Ck, floor_db=floor_db, hop_s=hop_s, f=f, kinds=kinds)
+    seen = windows.measure(places, (ref, ours, check if PC is not None else None), sr, times, lb, ref_cents, res["shift_ms"],
+                           not res["off"])
     reg = regions(res, f, pre_s, hop_s, min_cells=max(4, round(.04 / hop_s)))
     if spans is None:
         e = [v for v in (.010, .040, .100) if v < post_s * .8]
@@ -655,7 +656,7 @@ def match_sheet(path, ref, ours, sr, times, title, check=None, ref_name="referen
                      loc="left", color=sheets.FG)
         w = sorted(((abs(D[i, j]), i, j) for i, j in zip(*np.nonzero(np.abs(D) >= 6))), reverse=True)[:7]
         m["notes"] = [dict(chord=cl[i], note=NOTES[j], db=round(float(D[i, j]), 1)) for _, i, j in w]
-        extra = "Notes first: " + ("; ".join(f"{q['chord']} {q['note']} {q['db']:+.0f} dB" for q in m["notes"]) or "all within 6 dB")
+        extra = "" if res["off"] else "Notes first (one chord each, not tested against chance): " + ("; ".join(f"{q['chord']} {q['note']} {q['db']:+.0f} dB" for q in m["notes"]) or "all within 6 dB")
     elif pitches is not None:
         n = np.arange(1, 13)
         L = [np.median([tone_levels(y, sr, t + .01, t + min(.09, q), p * n, ct) for t, p, q in

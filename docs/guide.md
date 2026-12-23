@@ -243,10 +243,11 @@ for change in result["changes"]:
     print(change)
 ```
 
-`places` follows a range (Hz) and a moment (ms after the hit) through every hit. For a part with a pitch, put the ends
-of the range between two harmonics: one that lies right on an end reads 6 dB too low. `onset_times` does not find a
-hit on the very first sample, so start the files a little before it or write the times yourself. The sheet opens with at most three
-instructions, such as "middle, 200-500 Hz, 50 to 200 ms: ours is 6 dB too quiet". Read them as a place to listen, then
+`places` follows a range (Hz) and a moment (ms after the hit) through every hit, after the two are lined up. It says
+"add" or "reduce" only when the difference is larger than chance, and "unsure" when it is not. With fewer than four hits
+it only gives the number. For a part with a pitch, put the ends of the range between two harmonics: one that lies right on
+an end reads 6 dB too low. `onset_times` does not find a hit on the very first sample, so start the files a little before
+it or write the times yourself. The sheet opens with at most three instructions, such as "middle, 200-500 Hz, 50 to 200 ms: ours is 6 dB too quiet". Read them as a place to listen, then
 decide by ear.
 
 What a match sheet cannot tell:

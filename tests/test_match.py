@@ -349,6 +349,42 @@ def test_missing_and_extra_hits_are_named(tmp_path):
     assert M.match_sheet(str(tmp_path / "x.png"), a, a, SR, t, "x")["odd_hits"] == []
 
 
+@pytest.mark.parametrize("ms,off", [(0, False), (-8, False), (-20, False), (12, False), (-50, True)])
+def test_places_follow_the_lining_up(tmp_path, ms, off):
+    def kick(t):
+        return np.sin(2 * np.pi * (50 * t + 70 * .02 * (1 - np.exp(-t / .02)))) * np.exp(-t / .08)
+    a, t = _hits(amp=0, extra=kick)
+    pl = [("Attack", "middle", (40, 200), (0, 15)), ("Tail", "middle", (40, 200), (120, 200))]
+    m = M.match_sheet(str(tmp_path / "x.png"), a, np.roll(a, -int(ms * SR / 1000)), SR, t, "x", places=pl,
+                      chords=[(.2, .4), (.7, .9)])
+    assert bool(m["too_far_off_ms"]) == off
+    assert [q["says"] for q in m["places"]] == ([None, None] if off else ["close", "close"])
+    if not off:
+        assert all(abs(q["median_gap_db"]) < .5 for q in m["places"])
+
+
+@pytest.mark.parametrize("n,most", [(1, 0), (2, 0), (3, 0), (4, 1), (8, 1)])
+def test_a_place_with_other_noise_in_every_hit_says_neither_add_nor_reduce(n, most):
+    said, t = 0, [.1 + .3 * k for k in range(n)]
+    for s in range(20):
+        g = np.random.default_rng(300 + s)
+        a, b = (np.concatenate([np.zeros(int(.1 * SR))] + [g.standard_normal(int(.3 * SR)) * np.exp(-np.arange(int(.3 * SR)) / SR / .05)
+                                                          for _ in t]) for _ in (0, 1))
+        w, louder = (W.measure([("p", "middle", (1000, 1400), (0, 15))], (a, y, None), SR, t, [str(k) for k in range(n)])[0]
+                     for y in (b, a * 2))
+        said += w["says"] in ("add", "reduce")
+        assert louder["says"] == ("reduce" if n >= M.FEW else None) and abs(louder["median_gap_db"] - 6) < .1
+        assert (w["says"] is None) == (n < M.FEW)
+    assert said <= most
+
+
+def test_the_words_of_a_place_need_its_own_hits_and_the_separated_copy():
+    a, t = _hits(); lb = [str(k) for k in range(8)]
+    one = lambda ours, check, *ids: W.measure([("p", "middle", (150, 260), (0, 60), *ids)], (a, ours, check), SR, t, lb)[0]["says"]  # noqa: E731
+    assert one(a * .5, None) == one(a * .5, a * .5) == "add" and one(a * .5, a) == "check" and one(a, a) == "close"
+    assert one(a * .5, None, [0, 2]) is None
+
+
 def test_a_place_the_wrong_way_round_or_outside_is_refused():
     a, t = _hits()
     for ms, says in (((80, 15), "smaller one"), ((9000, 9100), "outside the recordings")):
