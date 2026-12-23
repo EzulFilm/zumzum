@@ -152,8 +152,8 @@ def audible(M, f, top, floor_db=45.0, hop_s=0.001):
 
 def likeness(a, b, sr):
     """-1 to 1: do two recordings hold the same part? Correlation of their quick level changes in third octaves (what is
-    left after a 1 s average is taken away). A part and its separated copy read above 0.9; other music on the same beat was
-    seen at 0.33, so 0.6 is the limit in `match_sheet`."""
+    left after a 1 s average is taken away). Separated drums and bass read above 0.9 and a wide synth 0.74; other
+    music on the same beat read 0.33, so 0.6 is the limit in `match_sheet`."""
     G = []
     for x in (a, b):
         P = gram(x, sr, fmin=60, per_oct=3, rel_bw=.2, hop_s=.01)[1].sum(axis=0)
