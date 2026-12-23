@@ -2,6 +2,13 @@
 
 What changed in Zumzum, newest first. The language version stays 0.1 until its first breaking change.
 
+## 2026-12-22
+
+- We added groove sheets (`zumzum/groove.py`), for two records whose average spectra and levels agree but that do not
+  sound alike. They show what stays between the hits in every band, which bars are the same recording again (a loop),
+  how the lead's tone moves, where it stands between middle and sides, how noisy it is and how far it stands over the
+  rest. The measures behind them (accents per sixteenth, bass colour, level through one cycle) can be called alone.
+
 ## 2026-11-12
 
 - The rules driver reads more ways of saying it: a phone in other words (telephone, number pad, push-button keys),
