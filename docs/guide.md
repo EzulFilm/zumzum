@@ -251,8 +251,8 @@ decide by ear.
 
 What a match sheet cannot tell:
 - With fewer than four hits it gives no instruction, because noisy sounds such as claps differ from hit to hit anyway.
-  With more hits it can still be wrong now and then, and with four to six it can miss a real difference. Look at the
-  numbers too, not only at the instructions.
+  With more hits it can still be wrong now and then. It can also miss a real difference, most of all with few hits or when
+  they vary a lot. Look at the grey numbers too, not only at the instructions.
 - When yours starts more than 30 ms early or late it says so and stops there. Move your recording, then draw
   the sheet again.
 - The typical hit stays the same when a few hits are missing. The sheet names single hits that differ much from the
