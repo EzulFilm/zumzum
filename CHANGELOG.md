@@ -2,6 +2,17 @@
 
 What changed in Zumzum, newest first. The language version stays 0.1 until its first breaking change.
 
+## 2026-12-23
+
+- We added match sheets (`zumzum/match.py`), to match one instrument to a reference: the same hits of both recordings
+  are laid over each other. Each sheet opens with at most three instructions, then a table of dB per frequency range and
+  part of the sound, middle and side, and one panel that fits the instrument: pitch over time (kick, toms), harmonics
+  (bass), notes (chords) or tone (hats). Maps in ms and Hz show where the differences lie.
+- Named places (`zumzum/windows.py`) follow a chosen range and moment through every hit. They show a part that lies
+  under a louder one, such as the body of a snare on a kick.
+- A separated copy of our own mix can be given as a check. The sheet tests first that it is the right part, and fades
+  each difference that the separation may have made.
+
 ## 2026-12-22
 
 - We added groove sheets (`zumzum/groove.py`), for two records whose average spectra and levels agree but that do not
