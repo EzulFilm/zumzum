@@ -36,6 +36,7 @@ from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
 from scipy import fft, ndimage  # noqa: E402
 
 from . import sheets, windows  # noqa: E402
+from .audio import validate  # noqa: E402
 
 EPS = 1e-14
 REF, OURS = "#4fc7b0", "#ffb347"
@@ -390,7 +391,8 @@ def changes(bal, n=3, min_db=3.0):
 def narrow(res, f, bal, pre_s, hop_s=0.001, min_ms=40, min_db=5.0):
     """A single tone the table averages away: the band whose difference counts longest and loudest, of one direction for
     at least `min_ms`, where the table field around it reads under 3 dB and the bands half an octave away differ by less
-    than half as much. A dict like those of `changes`, or None."""
+    than half as much. A dict like those of `changes`, or None. A low pitch that falls faster or slower in one of the
+    recordings (a kick, a tom) reads as a tone too: compare the pitch lines first."""
     best, z = None, int(round(pre_s / hop_s))
     away = max(1, int(round(.5 / np.log2(f[1] / f[0]))))
     for c in (0, 1):
@@ -547,6 +549,11 @@ def match_sheet(path, ref, ours, sr, times, title, check=None, ref_name="referen
     show a part that lies under a louder one, such as the body of a snare under a kick. `bpm`: also draw the whole clip per sixteenth. Other arguments go to `gram`. Returns the numbers.
 
     Read it from the top: three instructions, the table they come from, then the maps with the same three places marked."""
+    for y in (ref, ours, *(() if check is None else (check,))):
+        validate(y, sr)
+    end = min(np.shape(ref)[-1], np.shape(ours)[-1]) / sr
+    if not any(0 <= t < end for t in times):
+        raise ValueError(f"none of the {len(times)} hits lies inside both recordings (0 to {end:.2f} s)")
     f, PR = gram(ref, sr, tune_cents=ref_cents, hop_s=hop_s, **gram_kw)
     _, PO = gram(ours, sr, hop_s=hop_s, **gram_kw)
     kw = dict(hop_s=hop_s, pitches=pitches, base_hz=base_hz, lengths=lengths)
@@ -707,7 +714,7 @@ def match_sheet(path, ref, ours, sr, times, title, check=None, ref_name="referen
             _faxis(ax, f); ax.set_xticks(range(1, int(n / 16) + 1)); ax.set_xlabel("bar")
             ax.set_title(f"WHOLE PASSAGE of this file (all instruments in it), {nm}: difference per sixteenth", fontsize=11, loc="left",
                          color=sheets.FG)
-    fig.text(.04, 1 - .25 / tot, title, color=sheets.FG, fontsize=18, va="top")
+    fig.text(.04, 1 - .25 / tot, title, color=sheets.FG, fontsize=18, va="top", parse_math=False)
     late = "on time" if k == 0 else f"{abs(res['shift_ms']):g} ms {'late' if k < 0 else 'early'} (lined up for the pictures)"
     a, b = m["shift_spread_ms"]
     if b - a > 6:
@@ -722,7 +729,8 @@ def match_sheet(path, ref, ours, sr, times, title, check=None, ref_name="referen
         tx.insert(0, extra)
     if ring:
         tx.append(f"Also one tone, {ring['where']}, near {ring['hz']} Hz, {ring['ms'][0]} to {ring['ms'][1]} ms: {our_name} is "
-                  f"{abs(ring['db']):.0f} dB too {'LOUD' if ring['db'] > 0 else 'QUIET'}   (arrow in the difference map)")
+                  f"{abs(ring['db']):.0f} dB too {'LOUD' if ring['db'] > 0 else 'QUIET'}   (arrow in the difference map"
+                  + ("; if the PITCH lines differ, it is the falling pitch)" if line is not None and ring["hz"] < 400 else ")"))
     if like is not None and Ck is None:
         tx.append(f"WARNING: the separated copy is not this part (likeness {like:.2f}): it was not used.")
     fig.text(.04, 1 - 1.12 / tot, "\n".join(tx), color="#fff", fontsize=15, va="top", linespacing=1.4)

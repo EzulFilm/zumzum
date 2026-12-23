@@ -1,6 +1,10 @@
 import numpy as np
+import pytest
 
+from zumzum import groove as G
 from zumzum import match as M
+from zumzum import production as P
+from zumzum import windows as W
 
 SR = 22050
 
@@ -212,3 +216,29 @@ def test_named_places_show_a_part_under_a_louder_one(tmp_path):
                       places=[("Body", "middle", (800, 1000), (5, 60)), ("Two hits", "middle", (150, 260), (0, 60), [0, 2])])
     assert m["places"][0]["median_gap_db"] < -6 and m["places"][0]["same_direction"] == len(t)
     assert abs(m["places"][1]["median_gap_db"]) < 1 and m["places"][1]["labels"] == ["1", "3"]
+
+
+def test_hits_outside_the_recordings_are_refused(tmp_path):
+    a, _ = _hits(n=2)
+    for times in ([], [50.0, 60.0]):
+        with pytest.raises(ValueError, match="inside both recordings"):
+            M.match_sheet(str(tmp_path / "m.png"), a, a, SR, times, "t")
+
+
+def test_a_place_that_cannot_be_measured_is_refused():
+    a, t = _hits(n=2)
+    for place, hz in (("left", (500, 900)), ("middle", (8000, 30000)), ("middle", (900, 500)), ("middle", (0, 500))):
+        with pytest.raises(ValueError, match="place 'x'"):
+            W.measure([("x", place, hz, (0, 40))], (a, a), SR, t, ["1", "2"])
+
+
+def test_every_sheet_refuses_sound_with_a_bad_sample(tmp_path):
+    a, t = _hits(n=5)
+    p = str(tmp_path / "x.png")
+    for v in (np.nan, np.inf):
+        b = a.copy(); b[SR] = v
+        for draw in (lambda: M.match_sheet(p, a, b, SR, t, "t"), lambda: M.match_sheet(p, a, a, SR, t, "t", check=b),
+                     lambda: G.groove_sheet(p, [("A", dict(mix=b), SR)], "t", 120), lambda: P.production_sheet(p, [("A", dict(drums=b, bass=a), SR)], "t"),
+                     lambda: P.stems_sheet(p, dict(a=a, b=b), SR, "t")):
+            with pytest.raises(ValueError, match="non-finite"):
+                draw()

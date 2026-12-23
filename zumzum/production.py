@@ -14,6 +14,8 @@ edit). Five measures, each checked on signals whose answer is known (tests/test_
 production_sheet() draws them for several records side by side, the parts named the same in each.
 """
 
+from itertools import cycle
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -22,6 +24,7 @@ import numpy as np  # noqa: E402
 from scipy import signal  # noqa: E402
 
 from zumzum import sheets  # noqa: E402
+from zumzum.audio import validate  # noqa: E402
 
 BANDS_HZ = 1000.0 * 2.0 ** (np.arange(-15, 13) / 3.0)
 
@@ -46,8 +49,8 @@ def _env_db(y, sr, lo, hi, win_s):
 
 def onset_times(x, sr, lo=40.0, hi=150.0, rise_db=8.0, min_gap_s=0.08, loud_db=30.0, time_band=None):
     """times where the band's 10 ms level rises by rise_db within 30 ms (hits) and comes within loud_db of the band's
-    99th-percentile level (a kick is the loudest low event: on a real drum stem the snare and the hats carry
-    low-end bleed, which a 30 dB gate counts as kicks)"""
+    99th-percentile level. A hit on the very first sample is not found: nothing rises before it. (A kick is the loudest
+    low event: on a real drum stem the snare and the hats carry low-end bleed, which a 30 dB gate counts as kicks.)"""
     t, e = _env_db(_mid(x), sr, lo, hi, 0.010)
     lag = max(1, int(round(0.030 / (t[1] - t[0]))))
     rise = e[lag:] - e[:-lag]
@@ -161,6 +164,8 @@ def masking(target, others, sr, f_lo=100.0, f_hi=8000.0):
     """target's band level minus the loudest other part's, per 1/3 octave and 50 ms frame, where the target sounds
     (within 30 dB of its own loudest cell) -> dict(on_top: share of those cells with margin > 0 dB, masked: share
     < -10 dB, median_db) and the margin map (nan where the target is silent)"""
+    n = min(_2d(v).shape[1] for v in (target, *others))            # parts of unequal length: up to the shortest
+    target, others = _2d(target)[:, :n], [_2d(o)[:, :n] for o in others]
     t, fb, T = _band_frames(_mid(target), sr)
     O = np.max([_band_frames(_mid(o), sr)[2][:, :T.shape[1]] for o in others], axis=0)
     M = T - O[:, :T.shape[1]]
@@ -249,6 +254,7 @@ def measure(parts, sr, lead="vocals", kick="drums", bass="bass"):
     """parts: {name: audio}. -> dict of every measure, per part where it applies"""
     out = dict(parts={})
     for k, y in parts.items():
+        validate(y, sr)
         out["parts"][k] = dict(**space(y, sr), **density(y, sr), **pan(y, sr))
     if kick in parts and bass in parts:
         kb = kick_bass(parts[kick], parts[bass], sr)
@@ -271,7 +277,7 @@ def production_sheet(path, records, title, lead="vocals", window_s=8.0):
     gs = fig.add_gridspec(4, cols, height_ratios=[1.2, 1.7, 1.2, 1.4], hspace=0.55, wspace=0.28,
                           left=0.06, right=0.97, top=0.93, bottom=0.05)
     parts_all = sorted({k for _, m, _ in ms for k in m["parts"]})
-    colours = dict(zip(parts_all, ("#ffb347", "#5cb6ff", "#ff8a80", "#4fc7b0", "#c792ea", "#e8e8e8")))
+    colours = dict(zip(parts_all, cycle(("#ffb347", "#5cb6ff", "#ff8a80", "#4fc7b0", "#c792ea", "#e8e8e8"))))
     layout = []
     for j, (nm, m, sr) in enumerate(ms):
         # 1. kick vs bass, 40-150 Hz, 30 ms RMS levels drawn at their window centres; detected kicks as lines
@@ -421,7 +427,10 @@ def stems_sheet(path, parts, sr, title, mix=None, t0=0.0, dur=10.0, fmax=12000.0
     per band: the long-term pile-up and how many parts share the band | the room's decay per octave.
     Returns the numbers."""
     from matplotlib.colors import PowerNorm
+    for y in (*parts.values(), *(() if mix is None else (mix,))):
+        validate(y, sr)
     a, b = int(t0 * sr), int((t0 + dur) * sr)
+    b = min(b, *(_2d(v).shape[1] for v in (*parts.values(), *(() if mix is None else (mix,)))))    # up to the shortest
     P = {k: _2d(v)[:, a:b] for k, v in parts.items()}
     comb = _2d(mix)[:, a:b] if mix is not None else sum(P.values())
     specs = [(k, sheets.pretty_spec(v, sr, fmax=fmax)) for k, v in P.items()]

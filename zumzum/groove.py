@@ -26,6 +26,7 @@ from scipy import signal  # noqa: E402
 from scipy.ndimage import uniform_filter1d  # noqa: E402
 
 from . import sheets  # noqa: E402
+from .audio import validate  # noqa: E402
 
 EPS = 1e-12
 
@@ -209,7 +210,8 @@ def bar_likeness(x, sr, bpm, t0=0.0, beats=4, lo=300.0, hi=6000.0, pieces=8, sla
     Every bar is cut into pieces; a piece is slid over the same place of the other bar by up to `slack_s` and the best
     normalised correlation of the flattened spectrum counts; the median over the pieces is kept. A loop reads near 1,
     the same notes played again near 0. A steady tone would match itself anywhere, so flattening only helps for sounds
-    that change. Silent pieces are left out; a pair with none left is blank."""
+    that change. A voice over a loop lowers the likeness: give the drums alone to find theirs. Silent pieces are left
+    out; a pair with none left is blank."""
     y = _whiten(_2d(x).mean(0), sr, lo, hi)
     bar = beats * 60 / bpm
     n = int(np.floor((len(y) / sr - t0) / bar + 1e-3))
@@ -258,6 +260,13 @@ def groove_sheet(path, tracks, title, bpm, t0=0.0, section=None, beats=4):
     optional. `section` = (first bar, last bar), counted from 1, for every view but the bar-against-bar one, which
     always shows the whole clip. Returns the numbers written in the titles, one dict per track."""
     bar = beats * 60 / bpm
+    for nm, parts, sr in tracks:
+        for y in parts.values():
+            validate(y, sr)
+        n = int((_2d(parts["mix"]).shape[1] / sr - t0) / bar + 1e-3)
+        a, b = section or (1, n)
+        if t0 < 0 or not 1 <= a <= b <= n:
+            raise ValueError(f"{nm}: bars {a}-{b} do not lie inside the clip ({max(n, 0)} whole bars after t0 = {t0:g} s)")
     has = all("lead" in p for _, p, _ in tracks)
     rows = 5 if has else 2
     fig = plt.figure(figsize=(8.2 * len(tracks), 3.5 * rows + 1.2), facecolor=sheets.BG)
@@ -301,7 +310,8 @@ def groove_sheet(path, tracks, title, bpm, t0=0.0, section=None, beats=4):
         ax.set_xticks(range(1, n + 1)); ax.set_yticks(range(1, n + 1))
         ax.set_xlabel("bar"); ax.set_ylabel("bar")
         ax.set_title(f"{nm}: is a bar the same recording as another bar? bright = a loop\n"
-                     + (f"loops: {', '.join(f'{a}={b}' for a, b in prs[:8])}" if prs else "no loop found"), fontsize=10,
+                     + (f"loops: {', '.join(f'{a}={b}' for a, b in prs[:8])}" if prs else
+                        "no loop found in the mix (a voice on top can hide one)"), fontsize=10,
                      loc="left", color=sheets.FG)
         bar_ax(im, j, 1, "likeness 0-1")
         if has:
@@ -334,7 +344,8 @@ def groove_sheet(path, tracks, title, bpm, t0=0.0, section=None, beats=4):
                          + (f", lead over the rest {m['lead_over_rest_db']} dB (medians)" if "rest" in parts else " (median)"),
                          fontsize=10, loc="left", color=sheets.FG)
         out.append(m)
-    fig.suptitle(title, color=sheets.FG, fontsize=14, x=.055, y=1 - .25 / (3.5 * rows + 1.2), ha="left", va="top")
+    fig.suptitle(title, color=sheets.FG, fontsize=14, x=.055, y=1 - .25 / (3.5 * rows + 1.2), ha="left", va="top",
+                 parse_math=False)
     fig.savefig(path, dpi=80, facecolor=sheets.BG)
     plt.close(fig)
     return out

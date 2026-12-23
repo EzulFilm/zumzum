@@ -1,6 +1,7 @@
 """zumzum.groove: every measure on signals whose answer is known."""
 
 import numpy as np
+import pytest
 
 from zumzum import groove as G
 
@@ -99,3 +100,10 @@ def test_sheet_is_drawn_and_reports_its_numbers(tmp_path):
     assert p.stat().st_size > 20000 and len(o) == 2
     assert o[0]["lead_width_db"] == -60 or np.isnan(o[0]["lead_width_db"])
     G.groove_sheet(str(p), [("A", dict(mix=y), SR)], "mix only", BPM)
+
+
+def test_bars_outside_the_clip_are_refused(tmp_path):
+    y = _ticks(2, np.full(16, .3))
+    for kw in (dict(t0=-.05), dict(section=(1, 3)), dict(section=(0, 1)), dict(t0=3.0)):
+        with pytest.raises(ValueError, match="inside the clip"):
+            G.groove_sheet(str(tmp_path / "g.png"), [("A", dict(mix=y), SR)], "t", BPM, **kw)

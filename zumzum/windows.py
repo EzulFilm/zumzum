@@ -8,11 +8,16 @@ from . import sheets
 def measure(specs, tracks, sr, times, labels, cents=0):
     """Each spec is (name, middle/side, Hz pair, ms pair, optional event indices).
     Measure paired RMS levels with zero-phase bandpass filters. Keep per-event
-    values so that a single loud crash cannot masquerade as the typical hit. `tracks`: reference, ours, and our separated
+    values so that a single loud crash cannot masquerade as the typical hit. The filter is 6 dB down at both ends of the
+    Hz pair, so put the ends between two harmonics of a note, not on one. `tracks`: reference, ours, and our separated
     copy or None. `cents`: tuning of the reference; its Hz pair moves along.
     """
     rows = []
     for name, place, hz, ms, *subset in specs:
+        if place not in ("middle", "side"):
+            raise ValueError(f"place {name!r}: {place!r} is neither 'middle' nor 'side'")
+        if not 0 < hz[0] < hz[1] or hz[1] * max(1, 2 ** (cents / 1200)) >= sr / 2:
+            raise ValueError(f"place {name!r}: {hz[0]}-{hz[1]} Hz is not a range between 0 and {sr / 2:g} Hz")
         ids = np.array(subset[0] if subset else range(len(times)), dtype=int)
         start = np.rint((np.asarray(times)[ids] + ms[0] / 1000) * sr).astype(int)
         n = round((ms[1] - ms[0]) * sr / 1000)

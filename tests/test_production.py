@@ -226,3 +226,11 @@ def test_clip_cut_inside_a_loud_sound():
     on = PR.onset_times(x, sr, 60.0, 12000.0, rise_db=10.0)
     assert len(on) and on.min() >= 0
     PR.space(x, sr)
+
+
+def test_many_parts_and_parts_of_unequal_length_are_drawn(tmp_path):
+    rng = np.random.default_rng(12)
+    parts = {k: rng.standard_normal((2, SR * 3 - 4000 * i)) * .1 for i, k in enumerate(("drums", "bass", "vocals", "a", "b", "c", "d"))}
+    res, _ = PR.production_sheet(tmp_path / "p.png", [("x", parts, SR)], "t")
+    assert len(res[0][1]["parts"]) == 7 and res[0][1]["masking"]["median_db"] is not None
+    PR.stems_sheet(tmp_path / "s.png", {k: parts[k] for k in ("drums", "bass")}, SR, "t", dur=3.0)
