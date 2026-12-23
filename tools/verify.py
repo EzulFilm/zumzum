@@ -31,7 +31,7 @@ sys.path.insert(0, str(ROOT))
 
 import numpy as np  # noqa: E402
 
-from tools.convert import AUDIO, VIDEO, VIDEO_SOUND, ffmpeg, local, probe, write  # noqa: E402
+from tools.convert import AUDIO, VIDEO, VIDEO_SOUND, decode, write  # noqa: E402
 from zumzum import record as R  # noqa: E402
 from zumzum.specs import SPECS  # noqa: E402
 
@@ -125,9 +125,7 @@ def _other_picture(out, again):
 def _decode(path, tmp, name):
     from zumzum.audio import load
     wav = Path(tmp) / f"dec_{name}.wav"
-    most, sr0, ch0 = probe(path)
-    ffmpeg(*local(path), "-map", "0:a:0", "-vn", "-t", f"{most:.3f}", "-ar", str(sr0), "-ac", str(ch0),
-           "-c:a", "pcm_f32le", str(wav))
+    decode(path, wav)
     return load(wav)
 
 

@@ -33,7 +33,7 @@ from zumzum.checker import check  # noqa: E402
 from zumzum.engine import render  # noqa: E402
 from zumzum.measure import damage, run_checks  # noqa: E402
 from zumzum.specs import SPECS, measure_all, program, verdict  # noqa: E402
-from tools.convert import apart, ffmpeg, local, probe  # noqa: E402
+from tools.convert import apart, decode, ffmpeg, local  # noqa: E402
 
 
 ENCODER_TOL = 0.1      # a delivered level further than this from the target gets another version (encoder loss)
@@ -91,9 +91,7 @@ def fix(name, src, out_dir, sheet=True, overwrite=False):
     out_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         wav_in, wav_out, back = Path(tmp) / "in.wav", Path(tmp) / "out.wav", Path(tmp) / "back.wav"
-        most, sr0, ch0 = probe(src)
-        ffmpeg(*local(src), "-map", "0:a:0", "-vn", "-t", f"{most:.3f}", "-ar", str(sr0), "-ac", str(ch0),
-               "-c:a", "pcm_f32le", str(wav_in))
+        decode(src, wav_in)
         x, sr = load(wav_in)
         before = measure_all(x, sr)
         versions, plan, delivered = [], _plan(name), None

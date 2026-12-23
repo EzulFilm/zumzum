@@ -73,6 +73,14 @@ def probe(src):
     return min(LIMITS["duration_s"], LIMITS["samples"] / (ch * sr)) + 1, sr, ch
 
 
+def decode(src, wav):
+    """The first audio stream of `src` as a 32-bit float WAV at its own rate and channels. A pause that a recorder left out
+    (a gap of more than 0.1 s in the time stamps) becomes silence, so that what follows stays at its time."""
+    most, sr, ch = probe(src)  # the decode is bounded by the limits even if the header lied about its length
+    ffmpeg(*local(src), "-map", "0:a:0", "-vn", "-af", "aresample=async=1", "-t", f"{most:.3f}", "-ar", str(sr), "-ac", str(ch),
+           "-c:a", "pcm_f32le", str(wav))
+
+
 def _late(src):
     """How long after the start of the file its first audio stream begins, in seconds."""
     out = subprocess.run(["ffprobe", "-v", "error", *local(src), "-select_streams", "a:0", "-show_entries",
@@ -116,9 +124,7 @@ def run(program, src, dst, sheet_path=None, title=None, overwrite=False):
                 raise SystemExit(f"{p} exists; pass --overwrite to replace it")
     with tempfile.TemporaryDirectory() as tmp:
         wav_in, wav_out = Path(tmp) / "in.wav", Path(tmp) / "out.wav"
-        most, sr0, ch0 = probe(src)  # the decode is bounded by the limits even if the header lied about its length
-        ffmpeg(*local(src), "-map", "0:a:0", "-vn", "-t", f"{most:.3f}", "-ar", str(sr0), "-ac", str(ch0),
-               "-c:a", "pcm_f32le", str(wav_in))
+        decode(src, wav_in)
         x, sr = load(wav_in)
         prog = check(Path(program).read_text(encoding="utf-8"), duration=x.shape[1] / sr, sr=sr)
         outs, info = render(prog, x, sr)

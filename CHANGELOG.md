@@ -10,9 +10,9 @@ What changed in Zumzum, newest first. The language version stays 0.1 until its f
   file or a record can't be read. A file with a second sound track is not verified, because a player may choose that one.
   A record can no longer hand its own arguments to ffmpeg.
 - `convert.py` keeps the sound of a video in its place. When the sound of the input started later than the picture, it was
-  moved to the start, so it came too early. The end of the picture was also cut when the sound was shorter; now the whole
-  picture is kept. Outputs with one of these faults are no longer verified: make them again. A film with a camera's time
-  code or with chapters no longer stops the program.
+  moved to the start, so it came too early. A pause that the recorder left out of the sound was lost in the same way. The
+  end of the picture was cut when the sound was shorter; now the whole picture is kept. Outputs with one of these faults
+  are no longer verified: make them again. A film with a camera's time code or with chapters no longer stops the program.
 - `convert.py`, `fix.py` and `batch.py` never write over an input, also not under another name of the same file, and
   `batch.py` refuses inputs that would share one output. `fix.py` keeps the whole name of a file such as `talk.v2.wav`.
 - `tools/match.py` draws match sheets from one text file (TOML) that names the recordings, the hits and the places to

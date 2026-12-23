@@ -257,6 +257,38 @@ def test_a_time_code_and_chapters_are_kept(made, ext):
     assert v["pass"] and not v["notes"], (v["steps"], v["notes"])
 
 
+@pytest.mark.parametrize("ext", [".mp4", ".mkv"])
+def test_a_pause_in_the_sound_of_a_video_stays(made, ext):
+    """A recorder that pauses leaves the pause out and says so in the time stamps only."""
+    from tools.convert import decode, run
+    from tools.verify import verify
+    from zumzum.audio import load
+    t = np.arange(4 * 44100) / 44100
+    save(made / "in.wav", np.where(t > 3, .5 * np.sin(2 * np.pi * 900 * t), .02 * np.sin(2 * np.pi * 200 * t))[None], 44100)
+    film = _film(made, "film.mkv", seconds=4)
+    p = subprocess.run(["ffmpeg", "-v", "error", "-i", str(film), "-map", "0", "-c", "copy", "-bsf:a", r"noise=drop=between(pts*tb\,1\,2)", str(made / ("gap" + ext))])
+    if p.returncode:
+        pytest.skip("this ffmpeg cannot drop packets")
+    run(made / "p.zz", made / ("gap" + ext), made / ("out" + ext))
+    at = []
+    for f in (film, made / ("out" + ext)):
+        decode(f, made / "x.wav")
+        y, sr = load(made / "x.wav")
+        at.append(np.argmax(np.abs(y[0]) > .2) / sr)
+    assert abs(at[0] - at[1]) < .06 and 3 < at[0] < 3.1, at                          # .mkv: each encoder adds up to 0.05 s of silence
+    assert verify(made / ("out" + ext), made / ("gap" + ext))["pass"]
+
+
+def test_sound_without_a_pause_is_decoded_as_it_is(made):
+    from tools.convert import decode
+    for ext, enc in ((".wav", ["-c:a", "pcm_f32le"]), (".mp3", ["-b:a", "64k"]), (".m4a", []), (".ogg", ["-ac", "2"]), (".flac", ["-ar", "22050"])):
+        src = made / ("s" + ext)
+        if subprocess.run(["ffmpeg", "-v", "error", "-i", str(made / "in.wav"), *enc, str(src)]).returncode:
+            continue
+        decode(src, made / "d.wav")
+        assert R.pcm_sha256(src) == R.pcm_sha256(made / "d.wav"), ext
+
+
 def _swapped(made, out, name, *args):
     """`out` made again by ffmpeg with `args`, with a record that fits the new sound."""
     new = made / (name + out.suffix)
