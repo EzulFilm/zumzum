@@ -18,13 +18,15 @@ def measure(specs, tracks, sr, times, labels, cents=0):
             raise ValueError(f"place {name!r}: {place!r} is neither 'middle' nor 'side'")
         if not 0 < hz[0] < hz[1] or hz[1] * max(1, 2 ** (cents / 1200)) >= sr / 2:
             raise ValueError(f"place {name!r}: {hz[0]}-{hz[1]} Hz is not a range between 0 and {sr / 2:g} Hz")
+        if not ms[0] < ms[1]:
+            raise ValueError(f"place {name!r}: {ms[0]} to {ms[1]} ms: the first number must be the smaller one")
         ids = np.array(subset[0] if subset else range(len(times)), dtype=int)
         start = np.rint((np.asarray(times)[ids] + ms[0] / 1000) * sr).astype(int)
         n = round((ms[1] - ms[0]) * sr / 1000)
         size = min(x.shape[-1] for x in tracks if x is not None)
         valid = (start >= 0) & (start + n <= size)
         if not valid.any():
-            continue
+            raise ValueError(f"place {name!r}: {ms[0]} to {ms[1]} ms lies outside the recordings for every hit")
         levels = []
         for i, x in enumerate(tracks):
             if x is None:

@@ -138,6 +138,7 @@ def _band_frames(y, sr, hop_s=0.05):
 
 
 MAP_PER_OCT, MAP_HOP_S, MAP_N = 6, 0.025, 4096
+SILENT_DB = -150.0          # a band under this level holds no sound
 
 
 def map_grid(y, sr, per_oct=MAP_PER_OCT, hop_s=MAP_HOP_S, n=MAP_N, fmin=31.5, fmax=16000.0):
@@ -170,7 +171,7 @@ def masking(target, others, sr, f_lo=100.0, f_hi=8000.0):
     O = np.max([_band_frames(_mid(o), sr)[2][:, :T.shape[1]] for o in others], axis=0)
     M = T - O[:, :T.shape[1]]
     sel = (fb >= f_lo) & (fb <= f_hi)
-    live = T > np.max(T[sel]) - 30
+    live = (T > np.max(T[sel]) - 30) & (T > SILENT_DB)
     M = np.where(live, M, np.nan)
     v = M[sel][np.isfinite(M[sel])]
     # the drawn map: the same margin on the finer grid (1/6 octave, 25 ms), power smoothed over 3 frames (75 ms) so
@@ -179,7 +180,7 @@ def masking(target, others, sr, f_lo=100.0, f_hi=8000.0):
     Om = np.max([map_grid(_mid(o), sr)[4] for o in others], axis=0)
     sm = lambda D: 10 * np.log10(signal.convolve2d(10 ** (D / 10), np.ones((1, 3)) / 3, mode="same", boundary="symm"))  # noqa: E731
     Ts, Os = sm(Tm), sm(Om)
-    Mm = np.where(Ts > Ts.max() - 30, Ts - Os, np.nan)
+    Mm = np.where((Ts > Ts.max() - 30) & (Ts > SILENT_DB), Ts - Os, np.nan)
     return dict(on_top=round(float(np.mean(v > 0)), 3) if v.size else None,
                 masked=round(float(np.mean(v < -10)), 3) if v.size else None,
                 median_db=round(float(np.median(v)), 1) if v.size else None, t=t, bands=fb, map=M,
@@ -314,8 +315,9 @@ def production_sheet(path, records, title, lead="vocals", window_s=8.0):
             # the kick/bass row gives up the same width, so both time rows of the column share one axis
             fig.colorbar(im, ax=ax_kb, pad=.01, fraction=.04).ax.set_visible(False)
             ax.set_title(f"{lead} minus the loudest other part (1/6 octave, 75 ms; dark: {lead} silent)\nred: on top, "
-                         f"blue: covered. 1/3-oct cells on top {100 * m['masking']['on_top']:.0f} %, covered by 10+ dB "
-                         f"{100 * m['masking']['masked']:.0f} %", fontsize=9, loc="left", color=sheets.FG)
+                         "blue: covered. " + (f"{lead} is silent" if m["masking"]["on_top"] is None else
+                                              f"1/3-oct cells on top {100 * m['masking']['on_top']:.0f} %, covered by 10+ dB "
+                                              f"{100 * m['masking']['masked']:.0f} %"), fontsize=9, loc="left", color=sheets.FG)
         ax.set_xlim(0, window_s); ax.set_ylabel("Hz"); ax.set_xlabel("time (s)")
         layout.append(("masking", j, ax))
         # 3. the stage: position = the constant-power pan of the part's L/R energy; the bar's half-length = the

@@ -17,7 +17,8 @@ difference is drawn in milliseconds and Hz:
 
 The typical hit is the median over the hits, so one loud neighbour does not change it. A difference counts when it is
 audible (`audible`: not far under the loudest moment, and not covered by a louder sound close to it), larger than
-`min_db`, and more than twice as large as its own uncertainty (from how much it varies from hit to hit). When a part came
+`min_db`, and larger than chance alone reaches when the hits vary as much as they do (`chance`). That needs at least four
+hits (`FEW`): with fewer the sheet shows the numbers in grey and gives no instruction. When a part came
 out of a separation program, give `check`: our own mix put through the same program. A difference that disappears there
 may be made by the separation and is drawn faint. `likeness` tests first that `check` really is our part.
 
@@ -33,12 +34,14 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
-from scipy import fft, ndimage  # noqa: E402
+from scipy import fft, ndimage, stats  # noqa: E402
 
 from . import sheets, windows  # noqa: E402
 from .audio import validate  # noqa: E402
 
 EPS = 1e-14
+FEW = 4                                                                   # hits needed before a difference can count
+CHANCE = .002                                                             # how often chance alone may pass, per field
 REF, OURS = "#4fc7b0", "#ffb347"
 
 
@@ -122,15 +125,18 @@ def _typical_db(S):
     return M
 
 
-def _doubt(D):
-    """Uncertainty (standard error, dB) of the median of the differences D over the hits; 0 with fewer than four."""
-    n = np.isfinite(D).sum(axis=0)
-    if len(D) < 4:
-        return np.zeros(D.shape[1:])
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        q = np.nanpercentile(D, [25, 75], axis=0)
-    return np.nan_to_num(1.253 * (q[1] - q[0]) / 1.349 / np.sqrt(np.maximum(n, 1)))
+def chance(D, p=None):
+    """How large (dB) the typical difference of the hits D ([hit, ...]) gets by chance alone, in all but the share `p` of
+    the cases, when the hits vary as much as these do: a t test on the mean without the fifth of the hits at either end,
+    so that one loud neighbour does not decide it. Infinite with fewer than `FEW` hits."""
+    p = CHANCE if p is None else p
+    S = np.sort(D, axis=0)                                                 # blank hits go to the end
+    count, out = np.isfinite(D).sum(axis=0), np.full(D.shape[1:], np.inf)
+    for n in np.unique(count[count >= FEW]):
+        m, g = count == n, n // 5
+        w = np.clip(S[:n, m], S[g, m], S[n - 1 - g, m])
+        out[m] = stats.t.ppf(1 - p / 2, n - 2 * g - 1) * w.std(axis=0, ddof=1) / ((1 - 2 * g / n) * np.sqrt(n))
+    return out
 
 
 def audible(M, f, top, floor_db=45.0, hop_s=0.001):
@@ -208,6 +214,11 @@ def compare_hits(R, O, check=None, floor_db=45.0, min_db=3.0, max_shift=30, hop_
     `floor` (the reference against itself, None without repeated hits), `per_hit` (mean difference per hit and band over
     the cells that can be heard) and `shift_per_hit_ms`.
 
+    With fewer than `FEW` hits in both, or when ours is off by more than `max_shift`, nothing counts: `few` or `off` (by how
+    many ms, negative = ours is late; a rough number, since the start may lie outside the picture) says so, and what would count is `faint`. `hit_db`: the mean difference of every hit.
+    `start_differs`: the rises lie best over each other when ours is moved, but the sound itself does not (one of the two
+    begins softly, for example), so `shift_ms` follows the sound.
+
     `max_shift` is in ms. The shift lays the rises in level over each other, summed over all bands. Rises are steep where a hit begins, so a
     kick is lined up by its attack and not by the way its pitch falls. `f`: the band centres; without them nothing is
     counted as covered by louder sound. `kinds`: a name per hit (its place in the bar), used for `floor`."""
@@ -220,46 +231,75 @@ def compare_hits(R, O, check=None, floor_db=45.0, min_db=3.0, max_shift=30, hop_
         H = np.maximum(np.nan_to_num(M, nan=-300.0), top - floor_db)
         return np.maximum(H[..., st:] - H[..., :-st], 0)
 
-    def best(a, b):
+    def best(a, b, most=max_shift):
         x, y, n = rise(a), rise(b), a.shape[-1] - st
-        ks = np.arange(-max_shift, max_shift + 1)
+        ks = np.arange(-most, most + 1)
         sc = np.array([(x[..., max(k, 0):n + min(k, 0)] * y[..., max(-k, 0):n - max(k, 0)]).sum() for k in ks])
         i = int(np.argmax(sc * (1 - .001 * np.abs(ks))))
-        return int(ks[i]) if sc[i] > 1.03 * sc[max_shift] else 0              # no clear gain: on time
+        near = {int(v) for v in ks[sc > .5 * sc[i]]} | {0}
+        return (int(ks[i]), sc[i], near) if sc[i] > 1.03 * sc[most] else (0, sc[most], near)      # no clear gain: on time
 
     def held(M):
         return np.maximum(M, top - floor_db - 10)
 
-    k = best(r, o)
+    c, w = int(np.argmax(rise(r).sum(axis=(0, 1)))), int(round(.02 / hop_s))
+    start = slice(max(c - w, 0), c + 4 * w)
+
+    def apart(k):
+        return _distance(r[..., start], _shift(o, k)[..., start], top, floor_db)
+
+    k, fit, near = best(r, o)
+    far, fit2, _ = best(r, o, r.shape[-1] * 2 // 3)
+    # the rises alone can slide when one of the two begins softly: a real delay, taken away, also makes the start alike
+    q = min(near, key=lambda v: (apart(v), abs(v)))
+    slid = abs(q - k) > round(.002 / hop_s) and apart(q) < .8 * apart(k)
+    k = q if slid else k
+    off = far if abs(far) > max_shift and fit2 > 1.2 * fit and apart(far) < apart(k) else k if max_shift and abs(k) == max_shift else 0
+    k = 0 if off else k
+    few = int((np.isfinite(R).any(axis=(1, 2, 3)) & np.isfinite(O).any(axis=(1, 2, 3))).sum()) < FEW
     o2 = _shift(o, k)
     d = np.nan_to_num(held(o2) - held(r))
-    own = 2 * _doubt(held(_shift(_db(O), k)) - held(_db(R)))
+    own = chance(held(_shift(_db(O), k)) - held(_db(R)))
     if f is None:
         aud = np.fmax(r, o2) > top - floor_db
     else:
         aud = audible(r, f, top, floor_db, hop_s) | audible(o2, f, top, floor_db, hop_s)
-    cnt = aud & (np.abs(d) >= np.maximum(min_db, own))
+    cnt = aud & (np.abs(d) >= (min_db if few else np.maximum(min_db, own)))
     cnt &= ndimage.uniform_filter(cnt.astype(float), (1, 3, 5)) > .4          # single specks are noise
     faint = np.zeros_like(cnt)
     if check is not None:
         c = np.nan_to_num(held(_shift(_typical_db(check), k)) - held(r))
         same = _confirmed(d, c, min_db)
         faint, cnt = cnt & ~same, cnt & same
-    per, sh = [], []
+    if few or off:
+        faint, cnt = faint | cnt, np.zeros_like(cnt)
+    per, sh, hit = [], [], []
     for a, b in zip(R, O):
         if not (np.isfinite(a).any() and np.isfinite(b).any()):
-            per.append(np.full((2, r.shape[1]), np.nan)); sh.append(np.nan)
+            per.append(np.full((2, r.shape[1]), np.nan)); sh.append(np.nan); hit.append(np.nan)
             continue
         e = held(_shift(_db(b), k)) - held(_db(a))
         with np.errstate(all="ignore"):
             per.append(np.array([[np.nanmean(e[c][i][aud[c][i]]) if aud[c][i].any() else np.nan
                                   for i in range(e.shape[1])] for c in (0, 1)]))
-        sh.append(best(_db(a), _db(b)) * hop_s * 1000)
+        sh.append(best(_db(a), _db(b))[0] * hop_s * 1000)
+        hit.append(float(np.nanmean(e[aud])) if np.isfinite(e[aud]).any() else np.nan)
     hv = _halves(R, kinds)
     fl = _distance(_typical_db(R[hv[0]]), _typical_db(R[hv[1]]), top, floor_db, aud) if hv else None
     return dict(ref=r, ours=o, diff=d, heard=aud, counts=cnt, faint=faint, top=top, shift_ms=k * hop_s * 1000,
                 distance=_distance(r, o2, top, floor_db, aud), floor=fl, per_hit=np.array(per),
-                shift_per_hit_ms=np.array(sh), own=own)
+                shift_per_hit_ms=np.array(sh), own=own, few=few, off=off * hop_s * 1000, start_differs=slid and not off, hit_db=np.array(hit))
+
+
+def odd_hits(res, min_db=6.0):
+    """Hits that differ much more than the others do: [(index, dB)]. A hit that is missing in ours, or one too many, does not
+    move the typical hit, so no table shows it. Needs `FEW` hits."""
+    v = res["hit_db"]
+    if res["few"] or res["off"]:
+        return []
+    m = np.nanmedian(v)
+    need = max(min_db, 3 * 1.4826 * np.nanmedian(np.abs(v - m)))
+    return [(int(i), round(float(v[i]), 1)) for i in np.flatnonzero((np.abs(v - m) >= need) & (np.abs(v) >= min_db))]
 
 
 def regions(res, f, pre_s, hop_s=0.001, n=8, min_cells=40):
@@ -306,7 +346,7 @@ def balance(R, O, res, f, pre_s, spans, ranges=RANGES, check=None, hop_s=0.001, 
 
     `spans`: the parts, ((from s, to s), ...) after the hit. Returns arrays [middle/side, range, span]: `db` (median over
     the hits, after the time shift), `level` (the louder of the two, dB against the loudest cell of either),
-    `counts` (can be heard, at least `min_db`, twice its own uncertainty) and `faint` (`check` does not confirm it).
+    `counts` (can be heard, at least `min_db`, more than `chance`; nothing when `res` is `few` or `off`) and `faint` (`check` does not confirm it).
     `rel_bw`: the filter width of the gram; low ranges whose filters blur time by more than a span is long (an eighth of it
     before the hit, where the loud attack would leak in) are left out there."""
     k, a = int(round(res["shift_ms"] / hop_s / 1000)), int(round(pre_s / hop_s))
@@ -339,7 +379,7 @@ def balance(R, O, res, f, pre_s, spans, ranges=RANGES, check=None, hop_s=0.001, 
             for j, (x, y) in enumerate(spans):
                 if 1 / (2 * np.pi * rel_bw * np.sqrt(a * b)) > (y - x) * (.12 if x < 0 else 1):
                     heard[:, i, j] = False
-    cnt = heard & (np.abs(np.nan_to_num(db)) >= np.maximum(min_db, 2 * _doubt(o - r)))
+    cnt = heard & (np.abs(np.nan_to_num(db)) >= np.maximum(min_db, chance(o - r))) & (not (res["few"] or res["off"]))
     faint = np.zeros_like(cnt)
     if check is not None:
         c = np.nan_to_num(mid(read(_shift(check[ok], k)) - r))
@@ -580,6 +620,8 @@ def match_sheet(path, ref, ours, sr, times, title, check=None, ref_name="referen
     m = dict(distance_db=round(res["distance"], 1), floor_db=None if res["floor"] is None else round(res["floor"], 1),
              shift_ms=res["shift_ms"], shift_spread_ms=[float(v) for v in np.nanpercentile(res["shift_per_hit_ms"], [10, 90])],
              level_db=round(whole, 1), level_small_speaker_db=round(small, 1),
+             hits_used=int((np.isfinite(R[:, 0]).any(axis=(1, 2)) & np.isfinite(O[:, 0]).any(axis=(1, 2))).sum()),
+             too_few_hits=res["few"], too_far_off_ms=res["off"] or None, start_differs=res["start_differs"], odd_hits=[dict(hit=lb[i], db=v) for i, v in odd_hits(res)],
              check_likeness=None if like is None else round(like, 2), check_used=Ck is not None, changes=chg,
              narrow_tone=ring, places=seen,
              table=dict(hz=[list(b) for b in bal["ranges"]], ms=[[round(1000 * v) for v in t] for t in spans],
@@ -716,16 +758,27 @@ def match_sheet(path, ref, ours, sr, times, title, check=None, ref_name="referen
             ax.set_title(f"WHOLE PASSAGE of this file (all instruments in it), {nm}: difference per sixteenth", fontsize=11, loc="left",
                          color=sheets.FG)
     fig.text(.04, 1 - .25 / tot, title, color=sheets.FG, fontsize=18, va="top", parse_math=False)
-    late = "on time" if k == 0 else f"{abs(res['shift_ms']):g} ms {'late' if k < 0 else 'early'} (lined up for the pictures)"
+    late = "not lined up" if res["off"] else "on time" if k == 0 else f"{abs(res['shift_ms']):g} ms {'late' if k < 0 else 'early'} (lined up for the pictures)"
     a, b = m["shift_spread_ms"]
     if b - a > 6:
         late += f", but single hits read {-b:+.0f} to {-a:+.0f} ms late: unsure"
+    if res["start_differs"]:
+        late += ", but its start has another shape"
     fl = "no repeated hits to compare it with itself" if res["floor"] is None else f"{ref_name} against itself: {res['floor']:.1f} dB"
     fig.text(.04, 1 - .72 / tot, f"{our_name} is {late}. Level {whole:+.1f} dB, on small speakers (200 Hz up) {small:+.1f} dB. "
              f"Mean difference {res['distance']:.1f} dB ({fl}).", color=OURS, fontsize=13, va="top")
     tx = [f"{i}.  {q['where'].upper()}, {_hz(q['hz'][0])}-{_hz(q['hz'][1])} Hz, {q['ms'][0]} to {q['ms'][1]} ms: {our_name} is "
           f"{abs(q['db']):.0f} dB too {'LOUD' if q['db'] > 0 else 'QUIET'}   (its strongest part lies {abs(min(q['level_db'], 0)):.0f} dB "
           f"under the loudest moment)" for i, q in enumerate(chg, 1)] or ["No difference of 3 dB or more that counts."]
+    if res["few"]:
+        tx = [f"TOO FEW HITS TO KNOW: {m['hits_used']}, at least {FEW} are needed to tell a difference from chance. The numbers are only shown."]
+    if res["off"]:
+        tx = [f"NOT LINED UP: {our_name} is more than 30 ms {'late' if res['off'] < 0 else 'early'}, too much to line up. "
+              "Move it or correct the times, then draw the sheet again."]
+    if m["odd_hits"]:
+        q = m["odd_hits"]
+        tx.append("Single hits unlike the others: " + ", ".join(f"{v['hit']} ({v['db']:+.0f} dB)" for v in q[:8])
+                  + (f" and {len(q) - 8} more" if len(q) > 8 else "") + ". Missing, extra or covered? See EVERY HIT.")
     if extra:
         tx.insert(0, extra)
     if ring:

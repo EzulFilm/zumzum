@@ -29,6 +29,7 @@ from . import sheets  # noqa: E402
 from .audio import validate  # noqa: E402
 
 EPS = 1e-12
+SELF = .5                                                                 # likeness of a sound to itself a little later: above it, held
 
 
 def _2d(x):
@@ -209,9 +210,9 @@ def bar_likeness(x, sr, bpm, t0=0.0, beats=4, lo=300.0, hi=6000.0, pieces=8, sla
 
     Every bar is cut into pieces; a piece is slid over the same place of the other bar by up to `slack_s` and the best
     normalised correlation of the flattened spectrum counts; the median over the pieces is kept. A loop reads near 1,
-    the same notes played again near 0. A steady tone would match itself anywhere, so flattening only helps for sounds
-    that change. A voice over a loop lowers the likeness: give the drums alone to find theirs. Silent pieces are left
-    out; a pair with none left is blank."""
+    the same notes played again near 0. A held note matches itself anywhere, loop or not: pieces that resemble their own
+    bar a little later (`SELF`) prove nothing and are left out, as silent ones are. A pair with under half of its
+    sounding pieces left is blank: it cannot be told. A voice over a loop lowers the likeness: give the drums alone to find theirs."""
     y = _whiten(_2d(x).mean(0), sr, lo, hi)
     bar = beats * 60 / bpm
     n = int(np.floor((len(y) / sr - t0) / bar + 1e-3))
@@ -220,24 +221,35 @@ def bar_likeness(x, sr, bpm, t0=0.0, beats=4, lo=300.0, hi=6000.0, pieces=8, sla
     yp = np.pad(y, (k, k + w))
     C = np.r_[0, np.cumsum(yp ** 2)]
     loud = (y ** 2).mean()
-    A, B, E = {}, {}, {}
+    if not np.any(x) or n < 1:
+        return np.full((max(n, 0),) * 2, np.nan)
+    A, B, E, own = {}, {}, {}, {}
+    far = np.r_[int(.008 * sr):int(.040 * sr)]                            # shifts at which only a held sound still fits itself
     for b in range(n):
         for q in range(pieces):
             i = int(round((t0 + (b + q / pieces) * bar) * sr))
             h = yp[i + k:i + k + w]
             A[b, q], E[b, q] = np.fft.rfft(h, nf), (h ** 2).sum()
             B[b, q] = np.fft.rfft(yp[i:i + w + 2 * k], nf), C[i + w:i + w + 2 * k + 1] - C[i:i + 2 * k + 1]
+            r = np.fft.irfft(np.abs(A[b, q]) ** 2, nf)
+            c2 = np.cumsum(h ** 2)                                        # energy of the parts that overlap at each shift
+            j = far[far < w // 2]
+            both = np.sqrt((c2[-1] - c2[j - 1]) * c2[w - 1 - j]) + loud * w * 1e-4
+            own[b, q] = float(np.max(np.abs(r[j]) / both))
     R = np.full((n, n), np.nan)
     for a in range(n):
         for b in range(n):
-            v = []
+            v, heard = [], 0
             for q in range(pieces):
                 F, e = B[b, q]
                 if E[a, q] < loud * w * 1e-3 or e.max() < loud * w * 1e-3:
                     continue
+                heard += 1
+                if min(own[a, q], own[b, q]) > SELF:
+                    continue
                 c = np.fft.irfft(F * np.conj(A[a, q]), nf)[:2 * k + 1]
                 v.append(np.max(np.abs(c) / np.sqrt(E[a, q] * np.maximum(e, loud * w * 1e-4))))
-            if v:
+            if v and len(v) >= heard / 2:
                 R[a, b] = min(1.0, np.median(v))
     return np.fmax(R, R.T)
 
@@ -306,12 +318,15 @@ def groove_sheet(path, tracks, title, bpm, t0=0.0, section=None, beats=4):
         D = R.copy(); np.fill_diagonal(D, np.nan)
         prs = [(a + 1, b + 1) for a in range(n) for b in range(a + 1, n) if D[a, b] >= .6]
         m["looped_bars"] = prs
+        m["unclear_pairs"] = int(np.isnan(D[np.triu_indices(n, 1)]).sum())     # held notes or silence: cannot be told
         im = ax.imshow(D, origin="lower", cmap=seq, vmin=0, vmax=1, aspect="auto", extent=[.5, n + .5, .5, n + .5])
         ax.set_xticks(range(1, n + 1)); ax.set_yticks(range(1, n + 1))
         ax.set_xlabel("bar"); ax.set_ylabel("bar")
         ax.set_title(f"{nm}: is a bar the same recording as another bar? bright = a loop\n"
                      + (f"loops: {', '.join(f'{a}={b}' for a, b in prs[:8])}" if prs else
-                        "no loop found in the mix (a voice on top can hide one)"), fontsize=10,
+                        "cannot be told: held notes or silence" if n > 1 and m["unclear_pairs"] == n * (n - 1) // 2 else
+                        "no loop found in the mix (a voice on top can hide one)")
+                     + (f"; {m['unclear_pairs']} pairs unclear (held notes)" if 0 < m["unclear_pairs"] < n * (n - 1) // 2 else ""), fontsize=10,
                      loc="left", color=sheets.FG)
         bar_ax(im, j, 1, "likeness 0-1")
         if has:

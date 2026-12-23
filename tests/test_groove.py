@@ -89,6 +89,31 @@ def test_bar_likeness_finds_the_loop_and_not_the_replayed_bar():
     assert max(R[0, 1], R[0, 3], R[1, 2], R[1, 3], R[2, 3]) < .3
 
 
+def _held(freqs, seed):
+    """Four bars of held notes, new phases in every bar: nothing is played twice."""
+    r, t = np.random.default_rng(seed), np.arange(2 * SR) / SR
+    return np.concatenate([sum(np.sin(2 * np.pi * f * t + r.uniform(0, 6.3)) for f in freqs) for _ in range(4)]) * .1
+
+
+def test_held_notes_and_silence_are_not_called_a_loop(tmp_path):
+    for fs in ([330], [330, 415.3, 494], [330, 415.3, 494, 660, 830.6, 988], [220 * h for h in range(1, 12)]):
+        R = G.bar_likeness(_held(fs, len(fs)), SR, BPM)
+        assert not (R[np.triu_indices(4, 1)] >= .6).any(), (fs, R)
+    assert np.isnan(G.bar_likeness(np.zeros((2, 8 * SR)), SR, BPM)).all()
+    o = G.groove_sheet(str(tmp_path / "g.png"), [("A", dict(mix=np.array([_held([330, 494], 1)] * 2)), SR)], "t", BPM)
+    assert o[0]["looped_bars"] == [] and o[0]["unclear_pairs"] == 6
+
+
+def test_a_loop_is_found_with_rests_in_it_and_under_a_held_note():
+    lv = np.zeros(16); lv[[0, 6]] = .5                                    # two hits per bar, the rest is silence
+    a = _ticks(1, lv, tail=.03, seed=4)
+    R = G.bar_likeness(np.r_[a, _ticks(1, lv, tail=.03, seed=5), a, _ticks(1, lv, tail=.03, seed=6)], SR, BPM)
+    assert R[0, 2] > .9 and max(R[0, 1], R[0, 3], R[1, 2]) < .6            # .6 is the sheet's limit for a loop
+    b = _ticks(1, np.full(16, .3), tail=.04, seed=7)
+    R = G.bar_likeness(np.r_[b, b, b, b] + _held([330], 2) * .3, SR, BPM)
+    assert np.nanmin(R) > .6
+
+
 def test_sheet_is_drawn_and_reports_its_numbers(tmp_path):
     lv = np.zeros(16); lv[::4] = .5
     y = np.array([_ticks(4, lv, seed=1), _ticks(4, lv, seed=2)])

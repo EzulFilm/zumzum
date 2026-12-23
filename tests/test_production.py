@@ -234,3 +234,12 @@ def test_many_parts_and_parts_of_unequal_length_are_drawn(tmp_path):
     res, _ = PR.production_sheet(tmp_path / "p.png", [("x", parts, SR)], "t")
     assert len(res[0][1]["parts"]) == 7 and res[0][1]["masking"]["median_db"] is not None
     PR.stems_sheet(tmp_path / "s.png", {k: parts[k] for k in ("drums", "bass")}, SR, "t", dur=3.0)
+
+
+def test_a_silent_lead_is_blank_and_not_covered(tmp_path):
+    r = np.random.default_rng(2)
+    n = 4 * 44100
+    parts = {"vocals": np.zeros((2, n)), "drums": r.normal(0, .1, (2, n)), "bass": r.normal(0, .05, (2, n))}
+    out, _ = PR.production_sheet(str(tmp_path / "p.png"), [("a", parts, 44100)], "t")
+    assert out[0][1]["masking"] == dict(on_top=None, masked=None, median_db=None)
+    assert np.isnan(PR.masking(parts["vocals"], [parts["drums"]], 44100)["grid"]["map"]).all()

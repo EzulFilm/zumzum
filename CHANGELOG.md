@@ -12,6 +12,9 @@ What changed in Zumzum, newest first. The language version stays 0.1 until its f
   under a louder one, such as the body of a snare on a kick.
 - A separated copy of our own mix can be given as a check. The sheet tests first that it is the right part, and fades
   each difference that the separation may have made.
+- A match sheet gives an instruction only for a difference that is larger than chance makes it when the hits vary, and
+  only from four hits on. It says so when there are too few hits or when the two recordings are more than 30 ms apart, and
+  it names single hits that are missing or unlike the others.
 
 ## 2026-12-22
 
@@ -19,6 +22,7 @@ What changed in Zumzum, newest first. The language version stays 0.1 until its f
   sound alike. They show what stays between the hits in every band, which bars are the same recording again (a loop),
   how the lead's tone moves, where it stands between middle and sides, how noisy it is and how far it stands over the
   rest. The measures behind them (accents per sixteenth, bass colour, level through one cycle) can be called alone.
+  Held notes and silence are left blank, because they can't be told from a loop.
 
 ## 2026-11-30
 

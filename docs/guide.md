@@ -234,7 +234,8 @@ import soundfile as sf
 from zumzum import match, production
 
 ref, sr = sf.read("reference_kick.wav", always_2d=True)
-ours, _ = sf.read("our_kick.wav", always_2d=True)
+ours, sr2 = sf.read("our_kick.wav", always_2d=True)
+assert sr == sr2, "both files need the same sample rate"
 hits = production.onset_times(ref.T, sr)
 result = match.match_sheet("kick.png", ref.T, ours.T, sr, hits, "Kick",
                            places=[("Body", "middle", (200, 400), (15, 80))])
@@ -247,6 +248,18 @@ of the range between two harmonics: one that lies right on an end reads 6 dB too
 hit on the very first sample, so start the files a little before it or write the times yourself. The sheet opens with at most three
 instructions, such as "middle, 200-500 Hz, 50 to 200 ms: ours is 6 dB too quiet". Read them as a place to listen, then
 decide by ear.
+
+What a match sheet cannot tell:
+- With fewer than four hits it gives no instruction, because noisy sounds such as claps differ from hit to hit anyway.
+  With more hits it can still be wrong now and then, and with four to six it can miss a real difference. Look at the
+  numbers too, not only at the instructions.
+- When yours starts more than 30 ms early or late it says so and stops there. Move your recording, then draw
+  the sheet again.
+- The typical hit stays the same when a few hits are missing. The sheet names single hits that differ much from the
+  others; look at the panel with every hit.
+- When one of the two begins softly, it lines them up by the whole sound and says that the start has another shape.
+
+In a groove sheet, bars that hold their notes can't be told from a loop. They stay blank.
 
 ## The examples
 
