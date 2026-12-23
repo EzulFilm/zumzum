@@ -132,3 +132,11 @@ def test_bars_outside_the_clip_are_refused(tmp_path):
     for kw in (dict(t0=-.05), dict(section=(1, 3)), dict(section=(0, 1)), dict(t0=3.0)):
         with pytest.raises(ValueError, match="inside the clip"):
             G.groove_sheet(str(tmp_path / "g.png"), [("A", dict(mix=y), SR)], "t", BPM, **kw)
+
+
+def test_a_silent_lead_is_said_and_not_measured(tmp_path):
+    y = np.array([_ticks(4, np.full(16, .3), seed=1)] * 2); z = np.zeros_like(y); p = tmp_path / "g.png"
+    o = G.groove_sheet(str(p), [("A", dict(mix=y, lead=z, rest=y), SR), ("B", dict(mix=y, lead=y, rest=y), SR)], "t", BPM)
+    assert [o[0][k] for k in ("lead_top_db", "lead_width_db", "lead_noise_db", "lead_over_rest_db")] == [None] * 4
+    assert abs(o[1]["lead_over_rest_db"]) < .1 and p.stat().st_size > 10000
+    G.groove_sheet(str(p), [("B", dict(mix=y, lead=y), SR), ("A", dict(mix=y, lead=z), SR)], "t", BPM)      # silent in the last column

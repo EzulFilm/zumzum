@@ -4,16 +4,19 @@ from scipy import signal
 
 from . import sheets
 
+MIN_MS, MIN_RATIO = 5, 1.05                                                # the smallest place: 5 ms long, 5 % wide
 
-def measure(specs, tracks, sr, times, labels, cents=0, shift_ms=0.0, lined_up=True):
+
+def measure(specs, tracks, sr, times, labels, cents=0, shift_ms=0.0, lined_up=True, floor_dbfs=-np.inf):
     """Each spec is (name, middle/side, Hz pair, ms pair, optional event indices).
     Measure paired RMS levels with zero-phase bandpass filters. Keep per-event
     values so that a single loud crash cannot masquerade as the typical hit. The filter is 6 dB down at both ends of the
     Hz pair, so put the ends between two harmonics of a note, not on one. `tracks`: reference, ours, and our separated
     copy or None. `cents`: tuning of the reference; its Hz pair moves along. `shift_ms`: how `match.compare_hits` moved ours
     (negative = ours is late), taken away here too; `lined_up=False`: it could not be lined up.
+    `floor_dbfs`: a place that stays under this level in both can't be heard next to the rest of the hit.
     `says`: "add" or "reduce" only when the typical difference is 1 dB or more and more than chance (`match.chance`), else
-    "close" or "unsure"; "check" when the separated copy does not show it; None with too few hits or when not lined up.
+    "close" or "unsure"; "check" when the separated copy does not show it; "not heard" under `floor_dbfs`; None with too few hits or when not lined up (then there is no difference either).
     """
     from .match import chance                                              # match draws these places, so not at the top
     rows, moved = [], int(round(-shift_ms * sr / 1000))
@@ -22,13 +25,21 @@ def measure(specs, tracks, sr, times, labels, cents=0, shift_ms=0.0, lined_up=Tr
             raise ValueError(f"place {name!r}: {place!r} is neither 'middle' nor 'side'")
         if not 0 < hz[0] < hz[1] or hz[1] * max(1, 2 ** (cents / 1200)) >= sr / 2:
             raise ValueError(f"place {name!r}: {hz[0]}-{hz[1]} Hz is not a range between 0 and {sr / 2:g} Hz")
+        if hz[1] < hz[0] * MIN_RATIO:
+            raise ValueError(f"place {name!r}: {hz[0]}-{hz[1]} Hz is too narrow: at least {(MIN_RATIO - 1) * 100:.0f} % wide")
         if not ms[0] < ms[1]:
             raise ValueError(f"place {name!r}: {ms[0]} to {ms[1]} ms: the first number must be the smaller one")
+        if ms[1] - ms[0] < MIN_MS:
+            raise ValueError(f"place {name!r}: {ms[0]} to {ms[1]} ms is too short: at least {MIN_MS} ms")
         ids = np.array(subset[0] if subset else range(len(times)), dtype=int)
         start = np.rint((np.asarray(times)[ids] + ms[0] / 1000) * sr).astype(int)
         n = round((ms[1] - ms[0]) * sr / 1000)
         size = min(x.shape[-1] for x in tracks if x is not None)
         valid = (np.minimum(start, start + moved) >= 0) & (np.maximum(start, start + moved) + n <= size)
+        if not valid.any() and (start >= 0).any() and (start[start >= 0] + n <= size).any():      # only after the shift
+            rows.append(dict(name=name, place=place, hz=hz, ms=ms, labels=[], levels_dbfs=[[] for x in tracks if x is not None],
+                             median_gap_db=None, checked_gap_db=None, stable=True, says=None, same_direction=0))
+            continue
         if not valid.any():
             raise ValueError(f"place {name!r}: {ms[0]} to {ms[1]} ms lies outside the recordings for every hit")
         levels = []
@@ -54,11 +65,12 @@ def measure(specs, tracks, sr, times, labels, cents=0, shift_ms=0.0, lined_up=Tr
         d = [round(float(np.median(g)), 1) for g in gaps]
         stable = len(d) == 1 or (np.sign(d[0]) == np.sign(d[1]) and abs(d[1]) >= abs(d[0]) / 2)
         sure = float(chance(gaps[0][:, None])[0])                              # infinite with too few hits
-        says = (None if not lined_up or not np.isfinite(sure) else "close" if abs(d[0]) < 1 else "unsure" if abs(d[0]) < sure
+        heard = max(float(np.median(v)) for v in levels[:2]) >= floor_dbfs
+        says = (None if not lined_up or not np.isfinite(sure) else "not heard" if not heard else "close" if abs(d[0]) < 1 else "unsure" if abs(d[0]) < sure
                 else "check" if not stable else "reduce" if d[0] > 0 else "add")
         rows.append(dict(name=name, place=place, hz=hz, ms=ms, labels=[labels[k] for k in ids[valid]],
-                         levels_dbfs=np.round(levels, 2).tolist(), median_gap_db=d[0],
-                         checked_gap_db=d[1] if len(d) == 2 else None, stable=bool(stable), says=says,
+                         levels_dbfs=np.round(levels, 2).tolist(), median_gap_db=d[0] if lined_up else None,
+                         checked_gap_db=d[1] if len(d) == 2 and lined_up else None, stable=bool(stable), says=says,
                          same_direction=int(np.sum(np.sign(gaps[0]) == np.sign(d[0])))))
     return rows
 
@@ -73,8 +85,8 @@ def draw(fig, rows, height, colors, down=0.0, names=("reference", "ours", "ours,
     for i, row in enumerate(rows[:3]):
         left = .04 + .315 * i
         gap, checked = row["median_gap_db"], row["checked_gap_db"]
-        fig.text(left, 1 - (1.55 + down) / height, f"{row['name']}   " + (f"/   {row['says']}   " if row["says"] else "") + f"({gap:+.1f} dB)",
-                 fontsize=15, color=colors[1] if gap > 0 else colors[0], va="top", weight="bold")
+        fig.text(left, 1 - (1.55 + down) / height, f"{row['name']}   " + (f"/   {row['says']}   " if row["says"] else "") + ("(outside the recordings)" if not row["labels"] else "(not lined up)" if gap is None else f"({gap:+.1f} dB)"),
+                 fontsize=15, color=colors[1] if gap and gap > 0 else colors[0], va="top", weight="bold")
         a, b = row["ms"]
         l, h = row["hz"]
         sub = f"{row['place']}   {l}-{h} Hz   {a} to {b} ms"

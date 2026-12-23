@@ -140,17 +140,6 @@ def test_the_next_note_is_not_part_of_this_one():
     assert np.isfinite(R[0, 0, 5, 79]) and np.isnan(R[0, 0, :, 80:]).all()
 
 
-def test_floor_compares_hits_of_one_kind():
-    n = np.arange(int(.3 * SR)) / SR
-    a, t = _hits(seed=1)
-    for v in t[1::2]:
-        i = int(v * SR); a[i:i + len(n)] += _bell(2000, .08)(n)
-    f, R, O = _stacks(a, a, t)
-    kinds = [k % 2 for k in range(len(t))]
-    assert M.compare_hits(R, O, f=f)["floor"] > 3 * M.compare_hits(R, O, f=f, kinds=kinds)["floor"]
-    assert M.compare_hits(R, O, kinds=list(range(len(t))))["floor"] is None
-
-
 def test_an_early_hit_stays_in_its_own_step():
     a, t = _hits(n=4, gap=.5, tail=.02); b, _ = _hits(n=4, gap=.5, tail=.02, late=-.004)
     A, B = (M.cells(M.gram(x, SR, fmin=1000, fmax=8000)[1], .1) for x in (a, b))
@@ -359,6 +348,7 @@ def test_places_follow_the_lining_up(tmp_path, ms, off):
                       chords=[(.2, .4), (.7, .9)])
     assert bool(m["too_far_off_ms"]) == off
     assert [q["says"] for q in m["places"]] == ([None, None] if off else ["close", "close"])
+    assert [q["median_gap_db"] is None for q in m["places"]] == [off, off]
     if not off:
         assert all(abs(q["median_gap_db"]) < .5 for q in m["places"])
 
@@ -390,3 +380,72 @@ def test_a_place_the_wrong_way_round_or_outside_is_refused():
     for ms, says in (((80, 15), "smaller one"), ((9000, 9100), "outside the recordings")):
         with pytest.raises(ValueError, match=says):
             W.measure([("Body", "middle", (150, 300), ms)], (a, a), SR, t, [str(k) for k in range(8)])
+
+
+@pytest.mark.parametrize("n,late", [(6, 0.0), (6, .015), (3, 0.0), (6, .05)])
+def test_a_harmonic_counts_only_when_it_differs_more_than_chance(tmp_path, n, late):
+    r, times, t = np.random.default_rng(3), [.2 + .5 * k for k in range(n)], np.arange(int(.3 * SR)) / SR
+    pitch, loud = [80.0, 90.0, 100.0] * (n // 3), 10 ** (r.normal(0, 8, (2, n)) / 20)
+
+    def bass(fourth, sixth, shift):
+        x = np.zeros(int((n * .5 + .6) * SR))
+        for k, (at, f) in enumerate(zip(times, pitch)):
+            i = int((at + shift) * SR)
+            x[i:i + len(t)] += sum(g * .2 / h * np.sin(2 * np.pi * f * h * t) for h, g in
+                                   ((1, 1), (2, 1), (3, 1), (4, fourth), (5, 1), (6, sixth[k]))) * np.minimum(1, (.3 - t) / .02)
+        return x
+    m = M.match_sheet(str(tmp_path / "b.png"), bass(1, loud[0], 0), bass(.5, loud[1], late), SR, times, "b", fmin=60, fmax=2000,
+                      pitches=pitch, base_hz=90.0, lengths=[.3] * n)
+    assert m["harmonics_count"] == ([4] if n >= M.FEW and late < .03 else [])
+    if late < .03:
+        assert abs(m["harmonics_db"][3] + 6) < .3
+
+
+def test_a_hit_time_that_is_no_number_is_refused(tmp_path):
+    a, t = _hits()
+    with pytest.raises(ValueError, match="hit time is not a number"):
+        M.match_sheet(str(tmp_path / "x.png"), a, a, SR, [float("nan"), *t], "x")
+
+
+def test_hits_that_only_one_plays_are_named_even_when_they_are_half_of_them(tmp_path):
+    a, t = _hits(); b = a.copy()
+    for k in (1, 3, 4, 6):
+        b[int((t[k] - .05) * SR):int((t[k] + .4) * SR)] = 0
+    lb = list("abcdefgh")
+    for x, y, who in ((a, b, "ours"), (b, a, "reference")):
+        m = M.match_sheet(str(tmp_path / "x.png"), x, y, SR, t, "x", labels=lb)
+        assert m["silent_hits"] == [dict(hit=h, where=who) for h in "bdeg"]
+    assert M.match_sheet(str(tmp_path / "x.png"), a, a, SR, t, "x")["silent_hits"] == []
+
+
+def test_a_place_that_nobody_hears_gets_no_advice(tmp_path):
+    r = np.random.default_rng(8)
+    a, t = _hits()
+    kick = np.array([a, a]) if np.ndim(a) == 1 else np.asarray(a)
+    def hiss(db):
+        n = r.normal(0, 10 ** (db / 20), kick.shape[-1])
+        return kick + np.array([n, -n])
+    pl = [("Air", "side", (2000, 6000), (5, 60))]
+    q = [M.match_sheet(str(tmp_path / "x.png"), hiss(u), hiss(v), SR, t, "x", places=pl)["places"][0] for u, v in ((-120, -106), (-40, -26))]
+    assert [p["says"] for p in q] == ["not heard", "reduce"] and all(abs(p["median_gap_db"] - 14) < 1 for p in q)
+
+
+def test_a_place_pushed_out_by_the_lining_up_is_blank(tmp_path):
+    x = np.zeros(SR); t = [.98 - .001 * i for i in range(4)]
+    v = W.measure([("End", "middle", (100, 200), (0, 15))], (x, x), SR, t, list("abcd"), shift_ms=-20.0)[0]
+    assert v["labels"] == [] and v["median_gap_db"] is None and v["says"] is None
+    with pytest.raises(ValueError, match="outside the recordings"):
+        W.measure([("End", "middle", (100, 200), (0, 50))], (x, x), SR, t, list("abcd"))
+    for hz, ms, says in (((100, 101), (0, 15), "too narrow"), ((100, 200), (0, .01), "too short")):
+        with pytest.raises(ValueError, match=says):
+            W.measure([("End", "middle", hz, ms)], (x, x), SR, t, list("abcd"))
+    with pytest.raises(ValueError, match="not a part of the recording"):
+        M.tone_levels(x, SR, .95, 1.05, [100])
+
+
+def test_a_part_that_only_one_recording_reaches_has_no_number():
+    f = 100 * 2 ** (np.arange(12) / 2)
+    R = np.full((2, 2, 12, 100), 1e-3); O = R.copy(); O[..., 60:] = np.nan
+    res = M.compare_hits(R, O, f=f)
+    bal = M.balance(R, O, res, f, .03, ((0, .02), (.04, .07)), ranges=((90, 400), (400, 2000)))
+    assert res["heard"][0, 0, 80] and bal["heard"][0, 0, 0] and not bal["heard"][:, :, 1].any() and np.isfinite(bal["db"][bal["heard"]]).all()

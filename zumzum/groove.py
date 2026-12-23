@@ -331,6 +331,15 @@ def groove_sheet(path, tracks, title, bpm, t0=0.0, section=None, beats=4):
         bar_ax(im, j, 1, "likeness 0-1")
         if has:
             lead = cut(parts["lead"])
+            if not np.any(lead):
+                m |= dict(lead_top_db=None, lead_width_db=None, lead_noise_db=None)
+                if "rest" in parts:
+                    m["lead_over_rest_db"] = None
+                for r in (2, 3, 4):
+                    ax = fig.add_subplot(gs[r, j]); sheets._style(ax); ax.grid(False); ax.set_xticks([]); ax.set_yticks([])
+                    ax.set_title(f"{nm}: the lead is silent here", fontsize=10, loc="left", color=sheets.FG)
+                out.append(m)
+                continue
             f, t, T = tone_map(lead, sr)
             k = f >= 1250
             m["lead_top_db"] = round(float(np.nanmedian(np.nanmax(np.where(np.isnan(T[k]), -99, T[k]), 0)[~np.isnan(T[0])])), 1)

@@ -1,0 +1,58 @@
+# A match file: which recordings, which hits, which places. Make the sounds first: python examples/match/make_sounds.py
+# Then: python tools/match.py examples/match/example.match.toml out/match
+version = 1
+names = { reference = "reference", ours = "ours" }   # what the sheets call them
+reference_cents = 0            # tuning of the reference: -30 = 30 cents flat
+
+[grid]                         # optional: for places written as "bar.step"
+bpm = 120
+beats = 4                      # beats in a bar
+steps = 16                     # steps in a bar
+start_s = 0.1                  # where bar 1, step 1 lies
+
+[parts.drums]                  # the same moments in all files, at one sample rate; paths from this file on
+reference = "reference/drums.wav"
+ours = "ours/drums.wav"
+check = "ours_separated/drums.wav"   # optional: our mix through the program that separated the reference
+
+[parts.bass]
+reference = "reference/bass.wav"
+ours = "ours/bass.wav"
+
+[[sheet]]                      # hits written as places in the bar
+name = "kick"                  # the files: kick.png and kick.json
+title = "Kick, beats 1 and 3"
+part = "drums"
+length_ms = 200                # how far to look after each hit
+hits = { bars = ["1-3", "4"], steps = [1, 9], except = ["1.1"] }
+places = [                     # up to three: a range and a moment to follow through every hit
+  { name = "Body", where = "middle", hz = [200, 400], ms = [15, 80] },
+]
+
+[[sheet]]                      # hits found in one of the recordings
+name = "kick_found"
+part = "drums"
+length_ms = 200
+hits = { find_in = "reference", hz = [40, 150], loud_db = 12, min_gap_ms = 80 }
+
+[[sheet]]                      # hits as times in seconds
+name = "kick_times"
+part = "drums"
+length_ms = 200
+hits = { times_s = [1.1, 2.1, 3.1, 4.1] }
+
+[[sheet]]                      # notes of different pitch: each is moved to one pitch before they are averaged
+name = "bass"
+title = "Bass, every note"
+part = "bass"
+length_ms = 200
+detail = "fine"                # narrower bands, for parts with a pitch
+notes = [                      # at = "bar.step" or time_s; offset_ms is optional
+  { at = "1.1", length_ms = 400, midi = 36 },
+  { at = "2.1", length_ms = 400, midi = 41 },
+  { at = "3.1", length_ms = 400, midi = 36 },
+  { time_s = 6.1, length_ms = 400, midi = 36 },
+]
+places = [
+  { name = "Low mids", where = "middle", hz = [225, 370], ms = [40, 100], only = ["1.1", "3.1"] },
+]

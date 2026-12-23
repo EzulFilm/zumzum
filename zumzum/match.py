@@ -21,9 +21,6 @@ audible (`audible`: not far under the loudest moment, and not covered by a loude
 hits (`FEW`): with fewer the sheet shows the numbers in grey and gives no instruction. When a part came
 out of a separation program, give `check`: our own mix put through the same program. A difference that disappears there
 may be made by the separation and is drawn faint. `likeness` tests first that `check` really is our part.
-
-Two numbers go with every comparison: the distance between the two, and the distance of the reference to itself (one
-half of its hits against the other half, hits of the same kind against each other). The second is a rough floor.
 """
 
 import warnings
@@ -34,12 +31,14 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
-from scipy import fft, ndimage, stats  # noqa: E402
+from scipy import fft, interpolate, ndimage, stats  # noqa: E402
 
 from . import sheets, windows  # noqa: E402
 from .audio import validate  # noqa: E402
 
 EPS = 1e-14
+WIDE = np.complex64                                                        # precision of the wide bands
+OVERSAMPLE = 8                                                            # samples of a band's level per Hz of its width
 FEW = 4                                                                   # hits needed before a difference can count
 CHANCE = .002                                                             # how often chance alone may pass, per field
 REF, OURS = "#4fc7b0", "#ffb347"
@@ -70,11 +69,16 @@ def gram(x, sr, fmin=40.0, fmax=16000.0, per_oct=6, rel_bw=0.12, hop_s=0.001, tu
         P = np.zeros((len(f), cols), np.float32)
         for i, c in enumerate(f * 2 ** (tune_cents / 1200)):
             a, b = np.searchsorted(fr, [c * (1 - 5 * rel_bw), c * (1 + 5 * rel_bw)])
-            Z = np.zeros(nf, complex)
-            Z[a:b] = 2 * Y[a:b] * np.exp(-.5 * ((fr[a:b] - c) / (rel_bw * c)) ** 2)
-            p = np.abs(fft.ifft(Z)[:n]) ** 2 / 2
-            C = np.r_[0, np.cumsum(p)]
-            P[i] = (C[edge[1:]] - C[edge[:-1]]) / np.diff(edge)
+            z = 2 * Y[a:b] * np.exp(-.5 * ((fr[a:b] - c) / (rel_bw * c)) ** 2)
+            m = fft.next_fast_len(max(OVERSAMPLE * (b - a), 64))
+            if 2 * m <= nf:                       # a narrow band: its level needs few samples; a curve joins them
+                p = np.abs(fft.ifft(z, m)) ** 2 / 2 * (m / nf) ** 2
+                C = interpolate.CubicSpline(np.arange(m + 1) * nf / m, np.r_[p, p[0]]).antiderivative()(edge - .5)
+            else:
+                Z = np.zeros(nf, WIDE)
+                Z[a:b] = z
+                C = np.r_[0, np.cumsum(np.abs(fft.ifft(Z)[:n]).astype(float) ** 2 / 2)][edge]
+            P[i] = np.maximum(np.diff(C), 0) / np.diff(edge)
         out.append(P)
     return f, np.array(out)
 
@@ -194,25 +198,13 @@ def _confirmed(d, c, min_db):
     return (np.sign(c) == np.sign(d)) & (np.abs(c) >= np.maximum(np.abs(d) / 2, min_db * 2 / 3))
 
 
-def _halves(R, kinds):
-    """The hits in two halves, every kind split evenly between them; None when no kind has two hits."""
-    ok = [i for i in range(len(R)) if np.isfinite(R[i]).any()]
-    a, b = [], []
-    for v in sorted({kinds[i] for i in ok}, key=str) if kinds is not None else [None]:
-        g = [i for i in ok if kinds is None or kinds[i] == v]
-        g = g[:len(g) // 2 * 2]
-        a += g[::2]; b += g[1::2]
-    return (a, b) if len(a) > 1 else None
-
-
-def compare_hits(R, O, check=None, floor_db=45.0, min_db=3.0, max_shift=30, hop_s=0.001, f=None, kinds=None):
+def compare_hits(R, O, check=None, floor_db=45.0, min_db=3.0, max_shift=30, hop_s=0.001, f=None):
     """R, O: stacks of the same moments in the reference and in ours. Returns a dict:
 
     `ref`, `ours` (typical hits, dB, [middle/side, band, moment]), `diff` (ours - reference after moving ours by
     `shift_ms`; negative = ours is late and was moved earlier), `heard` (cells that can be heard in either), `counts`
     (which cells of the difference count), `faint` (they would count, but `check` does not confirm them), `distance`,
-    `floor` (the reference against itself, None without repeated hits), `per_hit` (mean difference per hit and band over
-    the cells that can be heard) and `shift_per_hit_ms`.
+    `per_hit` (mean difference per hit and band over the cells that can be heard) and `shift_per_hit_ms`.
 
     With fewer than `FEW` hits in both, or when ours is off by more than `max_shift`, nothing counts: `few` or `off` (by how
     many ms, negative = ours is late; a rough number, since the start may lie outside the picture) says so, and what would count is `faint`. `hit_db`: the mean difference of every hit.
@@ -221,7 +213,7 @@ def compare_hits(R, O, check=None, floor_db=45.0, min_db=3.0, max_shift=30, hop_
 
     `max_shift` is in ms. The shift lays the rises in level over each other, summed over all bands. Rises are steep where a hit begins, so a
     kick is lined up by its attack and not by the way its pitch falls. `f`: the band centres; without them nothing is
-    counted as covered by louder sound. `kinds`: a name per hit (its place in the bar), used for `floor`."""
+    counted as covered by louder sound."""
     r, o = _typical_db(R), _typical_db(O)
     top = max(np.nanmax(r), np.nanmax(o))
     st = max(1, int(round(.003 / hop_s)))
@@ -279,15 +271,14 @@ def compare_hits(R, O, check=None, floor_db=45.0, min_db=3.0, max_shift=30, hop_
             per.append(np.full((2, r.shape[1]), np.nan)); sh.append(np.nan); hit.append(np.nan)
             continue
         e = held(_shift(_db(b), k)) - held(_db(a))
-        with np.errstate(all="ignore"):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)               # a band can be blank in this hit
             per.append(np.array([[np.nanmean(e[c][i][aud[c][i]]) if aud[c][i].any() else np.nan
                                   for i in range(e.shape[1])] for c in (0, 1)]))
         sh.append(best(_db(a), _db(b))[0] * hop_s * 1000)
         hit.append(float(np.nanmean(e[aud])) if np.isfinite(e[aud]).any() else np.nan)
-    hv = _halves(R, kinds)
-    fl = _distance(_typical_db(R[hv[0]]), _typical_db(R[hv[1]]), top, floor_db, aud) if hv else None
     return dict(ref=r, ours=o, diff=d, heard=aud, counts=cnt, faint=faint, top=top, shift_ms=k * hop_s * 1000,
-                distance=_distance(r, o2, top, floor_db, aud), floor=fl, per_hit=np.array(per),
+                distance=_distance(r, o2, top, floor_db, aud), per_hit=np.array(per),
                 shift_per_hit_ms=np.array(sh), own=own, few=few, off=off * hop_s * 1000, start_differs=slid and not off, hit_db=np.array(hit))
 
 
@@ -374,6 +365,7 @@ def balance(R, O, res, f, pre_s, spans, ranges=RANGES, check=None, hop_s=0.001, 
     r, o = read(R[ok]), read(_shift(O[ok], k))
     db = mid(o - r)
     heard = np.array([[[res["heard"][c][q][:, t].mean() > .25 if q.any() else False for t in cut] for q in sel] for c in (0, 1)])
+    heard &= np.isfinite(db)                                              # one of the two ends before this part, or was moved out of it
     if rel_bw is not None:
         for i, (a, b) in enumerate(ranges):
             for j, (x, y) in enumerate(spans):
@@ -482,7 +474,9 @@ def tone_line(M, f, top, fmax=400.0, down_db=25.0):
 def tone_levels(x, sr, t0, t1, freqs, cents=0.0):
     """Level (dB, a full-scale sine reads -3) of the strongest partial within 40 cents of each frequency, between t0 and
     t1, middle and side added. `cents`: how far this recording is tuned from the scale."""
-    a, b = int(max(0, t0) * sr), int(t1 * sr)
+    a, b = int(t0 * sr), int(t1 * sr)
+    if not 0 <= a < b <= np.shape(x)[-1]:
+        raise ValueError(f"{t0:.3f} to {t1:.3f} s is not a part of the recording (0 to {np.shape(x)[-1] / sr:.3f} s)")
     w = np.hanning(b - a)
     n = fft.next_fast_len(max(1 << 17, b - a))
     P = sum(np.abs(fft.rfft(y[a:b] * w, n) * 2 / w.sum()) ** 2 / 2 for y in _pair(x))
@@ -517,13 +511,13 @@ def level_diff(R, O, res, f, hop_s=0.001, above=None):
     return float(np.median((b - a)[ok])) if ok.any() else 0.0
 
 
-def cells(P, step_s, hop_s=0.001, early_s=0.010, shift_s=0.0):
+def cells(P, step_s, hop_s=0.001, early_s=0.010, shift_s=0.0, start_s=0.0):
     """A gram averaged over steps of `step_s` (a sixteenth): dB, [middle/side, band, step].
 
     A step opens `early_s` before its grid time, so a hit that starts a few ms early stays in its own step instead of
-    filling the empty one before it. `shift_s` moves the recording first (positive = later)."""
-    n = int(P.shape[2] * hop_s / step_s + 1e-3)
-    e = np.clip(np.round((np.arange(n + 1) * step_s - early_s - shift_s) / hop_s).astype(int), 0, P.shape[2])
+    filling the empty one before it. `shift_s` moves the recording first (positive = later). `start_s`: the first step."""
+    n = int((P.shape[2] * hop_s - start_s) / step_s + 1e-3)
+    e = np.clip(np.round((np.arange(n + 1) * step_s + start_s - early_s - shift_s) / hop_s).astype(int), 0, P.shape[2])
     C = np.concatenate([np.zeros(P.shape[:2] + (1,)), np.cumsum(P, axis=2, dtype=float)], axis=2)
     return _db((C[:, :, e[1:]] - C[:, :, e[:-1]]) / np.diff(e))
 
@@ -581,30 +575,47 @@ def _curves(ax, x, ys, title, names):
 
 def match_sheet(path, ref, ours, sr, times, title, check=None, ref_name="reference", our_name="ours", pre_s=0.03,
                 post_s=0.25, labels=None, pitches=None, base_hz=None, bpm=None, ref_cents=0.0, floor_db=45.0, bands=None,
-                spans=None, kinds=None, lengths=None, chords=None, places=(), hop_s=0.001, **gram_kw):
+                spans=None, lengths=None, chords=None, places=(), hop_s=0.001, bar1_s=0.0, keep=None, **gram_kw):
     """Draw one instrument. `times`: the moments (s) of its hits, the same in both recordings. `labels`: a name per hit.
-    `kinds`: hits that should sound alike share a kind (their place in the bar). `lengths` (s): where each note ends.
+    `lengths` (s): where each note ends.
     `spans`: the parts of the sound for the table, ((from s, to s), ...). `chords`: ((from s, to s), ...) to compare the
     notes of a synth. `places`: up to three named places to follow through every hit (`windows.measure`): the table cannot
-    show a part that lies under a louder one, such as the body of a snare under a kick. `bpm`: also draw the whole clip per sixteenth. Other arguments go to `gram`. Returns the numbers.
+    show a part that lies under a louder one, such as the body of a snare under a kick. `bpm`: also draw the whole clip per sixteenth,
+    in bars of four beats from `bar1_s` on. `keep`: an empty dict, given again for every sheet of the SAME recordings: their
+    maps are then made once. Other arguments go to `gram`. Returns the numbers.
 
     Read it from the top: three instructions, the table they come from, then the maps with the same three places marked."""
     for y in (ref, ours, *(() if check is None else (check,))):
         validate(y, sr)
+    if not np.isfinite(np.asarray(times, float)).all():
+        raise ValueError("a hit time is not a number")
     end = min(np.shape(ref)[-1], np.shape(ours)[-1]) / sr
     if not any(0 <= t < end for t in times):
         raise ValueError(f"none of the {len(times)} hits lies inside both recordings (0 to {end:.2f} s)")
-    f, PR = gram(ref, sr, tune_cents=ref_cents, hop_s=hop_s, **gram_kw)
-    _, PO = gram(ours, sr, hop_s=hop_s, **gram_kw)
+    keep = {} if keep is None else keep
+
+    def once(name, make):
+        k = (name, ref_cents, hop_s, *sorted(gram_kw.items()))
+        if k not in keep:
+            keep[k] = make()
+        return keep[k]
+
+    f, PR = once("reference", lambda: gram(ref, sr, tune_cents=ref_cents, hop_s=hop_s, **gram_kw))
+    _, PO = once("ours", lambda: gram(ours, sr, hop_s=hop_s, **gram_kw))
     kw = dict(hop_s=hop_s, pitches=pitches, base_hz=base_hz, lengths=lengths)
     R, O = (stack(P, f, times, pre_s, post_s, **kw) for P in (PR, PO))
-    like = None if check is None else likeness(ours, check, sr)
-    PC = gram(check, sr, hop_s=hop_s, **gram_kw)[1] if check is not None and like >= .6 else None
+    like = None if check is None else once("likeness", lambda: likeness(ours, check, sr))
+    PC = once("check", lambda: gram(check, sr, hop_s=hop_s, **gram_kw))[1] if check is not None and like >= .6 else None
     Ck = stack(PC, f, times, pre_s, post_s, **kw) if PC is not None else None
     lb = list(labels) if labels is not None else [str(i + 1) for i in range(len(times))]
-    res = compare_hits(R, O, Ck, floor_db=floor_db, hop_s=hop_s, f=f, kinds=kinds)
+    res = compare_hits(R, O, Ck, floor_db=floor_db, hop_s=hop_s, f=f)
     seen = windows.measure(places, (ref, ours, check if PC is not None else None), sr, times, lb, ref_cents, res["shift_ms"],
-                           not res["off"])
+                           not res["off"], res["top"] - floor_db)
+    # a hit that only one of the two plays: the typical hit does not show it, nor do the odd hits when half of them are missing
+    peak = np.array([_db(np.nan_to_num(S).max(axis=(1, 2, 3), initial=0)) for S in (R, O)])
+    there = np.isfinite(R).any(axis=(1, 2, 3)) & np.isfinite(O).any(axis=(1, 2, 3)) & (not res["off"])
+    there &= (peak.max(axis=0) > res["top"] - floor_db) & (peak.min(axis=0) < res["top"] - floor_db) & (np.ptp(peak, axis=0) > 20)
+    silent = [dict(hit=lb[i], where="ours" if peak[0, i] > peak[1, i] else "reference") for i in np.flatnonzero(there)]
     reg = regions(res, f, pre_s, hop_s, min_cells=max(4, round(.04 / hop_s)))
     if spans is None:
         e = [v for v in (.010, .040, .100) if v < post_s * .8]
@@ -618,11 +629,12 @@ def match_sheet(path, ref, ours, sr, times, title, check=None, ref_name="referen
     whole, small = level_diff(R, O, res, f, hop_s), level_diff(R, O, res, f, hop_s, above=200.0)
     k = int(round(res["shift_ms"] / hop_s / 1000))
     x = (np.arange(res["ref"].shape[2]) + .5) * hop_s * 1000 - pre_s * 1000
-    m = dict(distance_db=round(res["distance"], 1), floor_db=None if res["floor"] is None else round(res["floor"], 1),
-             shift_ms=res["shift_ms"], shift_spread_ms=[float(v) for v in np.nanpercentile(res["shift_per_hit_ms"], [10, 90])],
+    m = dict(distance_db=round(res["distance"], 1),
+             shift_ms=res["shift_ms"],
              level_db=round(whole, 1), level_small_speaker_db=round(small, 1),
              hits_used=int((np.isfinite(R[:, 0]).any(axis=(1, 2)) & np.isfinite(O[:, 0]).any(axis=(1, 2))).sum()),
              too_few_hits=res["few"], too_far_off_ms=res["off"] or None, start_differs=res["start_differs"], odd_hits=[dict(hit=lb[i], db=v) for i, v in odd_hits(res)],
+             silent_hits=silent,
              check_likeness=None if like is None else round(like, 2), check_used=Ck is not None, changes=chg,
              narrow_tone=ring, places=seen,
              table=dict(hz=[list(b) for b in bal["ranges"]], ms=[[round(1000 * v) for v in t] for t in spans],
@@ -630,7 +642,8 @@ def match_sheet(path, ref, ours, sr, times, title, check=None, ref_name="referen
                                 for a, b in zip(bal["db"][c], bal["heard"][c])] for c, nm in enumerate(("middle", "side"))}),
              regions=[{a: b for a, b in q.items() if a not in ("weight", "at")} for q in reg])
 
-    H = [4.4, 4.2, 4.2, 3.2, 3.4] + ([4.8] if bpm else [])
+    whole_clip = bpm and min(np.shape(y)[-1] for y in (ref, ours, *(() if check is None else (check,)))) / sr - bar1_s >= 15 / bpm
+    H = [4.4, 4.2, 4.2, 3.2, 3.4] + ([4.8] if whole_clip else [])
     add = 3.9 if seen else 0
     tot = sum(H) + 5.8 + add
     fig = plt.figure(figsize=(24, tot), facecolor=sheets.BG)
@@ -659,16 +672,27 @@ def match_sheet(path, ref, ours, sr, times, title, check=None, ref_name="referen
         extra = "" if res["off"] else "Notes first (one chord each, not tested against chance): " + ("; ".join(f"{q['chord']} {q['note']} {q['db']:+.0f} dB" for q in m["notes"]) or "all within 6 dB")
     elif pitches is not None:
         n = np.arange(1, 13)
-        L = [np.median([tone_levels(y, sr, t + .01, t + min(.09, q), p * n, ct) for t, p, q in
-                        zip(times, pitches, lengths if lengths is not None else [.09] * len(times))], axis=0)
-             for y, ct in ((ref, ref_cents), (ours, 0.0))]
+        late = -res["shift_ms"] / 1000                                    # a note cut off by an end of the file is left out
+        notes = [(t, p, min(.09, q)) for t, p, q in zip(times, pitches, lengths if lengths is not None else [.09] * len(times))
+                 if t + min(0, late) + .01 >= 0 and t + max(0, late) + min(.09, q) <= end]
+        E = [np.array([tone_levels(y, sr, t + s + .01, t + s + q, p * n, ct) for t, p, q in notes]).reshape(-1, len(n))
+             for y, ct, s in ((ref, ref_cents, 0.0), (ours, 0.0, late))]
+        L = [np.median(v, axis=0) if len(v) else np.full(len(n), -140.0) for v in E]
         _curves(ax, n, L, "HARMONICS of a typical note, level dB; the number is the difference", (ref_name, our_name))
-        for i, d in enumerate(L[1] - L[0]):
+        top = max(L[0].max(), L[1].max())
+        D = [float(d) if notes and v > top - 45 else None for d, v in zip(L[1] - L[0], np.maximum(*L))]      # None: too weak to compare
+        for i, d in enumerate(D):
+            if d is None:
+                continue
             ax.text(n[i], max(L[0][i], L[1][i]) + 2.5, f"{d:+.0f}", ha="center", color=OURS if d > 0 else "#8fd0ff", fontsize=12,
                     fontweight="bold")
-        ax.set_ylim(max(L[0].max(), L[1].max()) - 50, max(L[0].max(), L[1].max()) + 7)
+        ax.set_ylim(top - 50, top + 7)
         ax.set_xticks(n); ax.set_xlabel("harmonic (1 = the note itself)")
-        m["harmonics_db"] = [round(float(v), 1) for v in L[1] - L[0]]
+        m["harmonics_db"] = [None if d is None else round(d, 1) for d in D]
+        sure = np.full(len(n), np.inf) if res["off"] else np.maximum(3, chance(np.maximum(E[1], top - 60) - np.maximum(E[0], top - 60)))
+        m["harmonics_count"] = [i for i, d, s in zip(range(1, 13), D, sure) if d is not None and abs(d) >= s]      # more than chance
+        w = [f"{i} is {abs(D[i - 1]):.0f} dB too {'LOUD' if D[i - 1] > 0 else 'QUIET'}" for i in m["harmonics_count"]]
+        extra = "Harmonics first (1 = the note itself): " + "; ".join(w) if w else ""
     elif f[0] < 200:
         line = [tone_line(M[0], f, res["top"]) for M in (res["ref"], _shift(res["ours"], k))]
         for v in line:
@@ -720,14 +744,13 @@ def match_sheet(path, ref, ours, sr, times, title, check=None, ref_name="referen
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", RuntimeWarning)
                 e = [np.where(np.isnan(S[:, c][:, sel]).all(axis=1), np.nan, _db(np.nansum(S[:, c][:, sel], axis=1))) for c in (0, 1)]
-                q = _shift(np.nanpercentile(e[0], [25, 50, 75], axis=0), s)
+                mid = _shift(np.nanmedian(e[0], axis=0), s)
                 side = _shift(np.nanmedian(e[1], axis=0), s)
-            ax.fill_between(x, q[0], q[2], color=col, alpha=.22, lw=0)
-            ax.plot(x, q[1], color=col, lw=1.8, label=f"{lab}, middle")
+            ax.plot(x, mid, color=col, lw=1.8, label=f"{lab}, middle")
             ax.plot(x, side, color=col, lw=1, ls=":", label=f"{lab}, side")
         pk = np.nanmax([ln.get_ydata()[np.isfinite(ln.get_ydata())].max(initial=-200) for ln in ax.lines])
         ax.set_ylim(pk - 55, pk + 3); ax.set_xlim(x[0], x[-1]); ax.axvline(0, color="#fff", lw=.6, alpha=.5)
-        ax.set_title(f"{lo:.0f}-{hi:.0f} Hz: level (dB), band = spread over the hits", fontsize=11, loc="left", color=sheets.FG)
+        ax.set_title(f"{lo:.0f}-{hi:.0f} Hz: level (dB) of the typical hit", fontsize=11, loc="left", color=sheets.FG)
         ax.set_xlabel("ms after the grid")
         if b == 0:
             ax.legend(fontsize=8, facecolor=sheets.BG, labelcolor=sheets.FG, loc="lower left", ncol=2)
@@ -739,14 +762,14 @@ def match_sheet(path, ref, ours, sr, times, title, check=None, ref_name="referen
         ax.set_xticklabels(lb, rotation=90 if len(times) > 16 else 0, fontsize=8 if len(times) > 30 else 9)
         ax.set_title(f"EVERY HIT, {nm}: difference per band (a row of one colour = the sound itself; one column = one wrong hit)",
                      fontsize=11, loc="left", color=sheets.FG)
-    if bpm:
+    if whole_clip:
         n = min(P.shape[2] for P in (PR, PO, PC) if P is not None)            # the recordings may differ in length
-        A, B = cells(PR[:, :, :n], 15 / bpm, hop_s), cells(PO[:, :, :n], 15 / bpm, hop_s, shift_s=k * hop_s)
+        A, B = (cells(P[:, :, :n], 15 / bpm, hop_s, shift_s=v, start_s=bar1_s) for P, v in ((PR, 0.0), (PO, k * hop_s)))
         top = max(np.percentile(v.max(axis=(0, 1)), 95) for v in (A, B))
         lo = top - floor_db
         D = np.where(np.fmax(A, B) > lo, np.maximum(B, lo - 5) - np.maximum(A, lo - 5), 0)
         if PC is not None:
-            c = np.maximum(cells(PC[:, :, :n], 15 / bpm, hop_s, shift_s=k * hop_s), lo - 5) - np.maximum(A, lo - 5)
+            c = np.maximum(cells(PC[:, :, :n], 15 / bpm, hop_s, shift_s=k * hop_s, start_s=bar1_s), lo - 5) - np.maximum(A, lo - 5)
             D = np.where(_confirmed(D, c, 3.0), D, D * .25)
         for c, nm in enumerate(("middle", "side")):
             ax = fig.add_subplot(gs[5, 6 * c:6 * c + 6]); sheets._style(ax)
@@ -760,22 +783,25 @@ def match_sheet(path, ref, ours, sr, times, title, check=None, ref_name="referen
                          color=sheets.FG)
     fig.text(.04, 1 - .25 / tot, title, color=sheets.FG, fontsize=18, va="top", parse_math=False)
     late = "not lined up" if res["off"] else "on time" if k == 0 else f"{abs(res['shift_ms']):g} ms {'late' if k < 0 else 'early'} (lined up for the pictures)"
-    a, b = m["shift_spread_ms"]
+    a, b = np.nanpercentile(res["shift_per_hit_ms"], [10, 90])
     if b - a > 6:
-        late += f", but single hits read {-b:+.0f} to {-a:+.0f} ms late: unsure"
+        late += ", but not in every hit: unsure"
     if res["start_differs"]:
         late += ", but its start has another shape"
-    fl = "no repeated hits to compare it with itself" if res["floor"] is None else f"{ref_name} against itself: {res['floor']:.1f} dB"
     fig.text(.04, 1 - .72 / tot, f"{our_name} is {late}. Level {whole:+.1f} dB, on small speakers (200 Hz up) {small:+.1f} dB. "
-             f"Mean difference {res['distance']:.1f} dB ({fl}).", color=OURS, fontsize=13, va="top")
+             f"Mean difference {res['distance']:.1f} dB.", color=OURS, fontsize=13, va="top")
     tx = [f"{i}.  {q['where'].upper()}, {_hz(q['hz'][0])}-{_hz(q['hz'][1])} Hz, {q['ms'][0]} to {q['ms'][1]} ms: {our_name} is "
           f"{abs(q['db']):.0f} dB too {'LOUD' if q['db'] > 0 else 'QUIET'}   (its strongest part lies {abs(min(q['level_db'], 0)):.0f} dB "
-          f"under the loudest moment)" for i, q in enumerate(chg, 1)] or ["No difference of 3 dB or more that counts."]
+          f"under the loudest moment)" for i, q in enumerate(chg, 1)] or ["No other difference of 3 dB or more that counts in the table." if extra else "No difference of 3 dB or more that counts."]
     if res["few"]:
         tx = [f"TOO FEW HITS TO KNOW: {m['hits_used']}, at least {FEW} are needed to tell a difference from chance. The numbers are only shown."]
     if res["off"]:
         tx = [f"NOT LINED UP: {our_name} is more than 30 ms {'late' if res['off'] < 0 else 'early'}, too much to line up. "
               "Move it or correct the times, then draw the sheet again."]
+    for who, nm in (("reference", ref_name), ("ours", our_name)):
+        q = [v["hit"] for v in silent if v["where"] == who]
+        if q:
+            tx.append(f"Silent in {nm} only: {len(q)} of {len(times)} hits ({', '.join(q[:8])}{' ...' if len(q) > 8 else ''}).")
     if m["odd_hits"]:
         q = m["odd_hits"]
         tx.append("Single hits unlike the others: " + ", ".join(f"{v['hit']} ({v['db']:+.0f} dB)" for v in q[:8])

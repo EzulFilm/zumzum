@@ -433,6 +433,8 @@ def stems_sheet(path, parts, sr, title, mix=None, t0=0.0, dur=10.0, fmax=12000.0
         validate(y, sr)
     a, b = int(t0 * sr), int((t0 + dur) * sr)
     b = min(b, *(_2d(v).shape[1] for v in (*parts.values(), *(() if mix is None else (mix,)))))    # up to the shortest
+    if not 0 <= a < b:
+        raise ValueError(f"the piece from {t0:g} s, {dur:g} s long, does not lie inside every part")
     P = {k: _2d(v)[:, a:b] for k, v in parts.items()}
     comb = _2d(mix)[:, a:b] if mix is not None else sum(P.values())
     specs = [(k, sheets.pretty_spec(v, sr, fmax=fmax)) for k, v in P.items()]

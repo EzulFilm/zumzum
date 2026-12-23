@@ -1,6 +1,7 @@
 """zumzum.production: every measure on signals whose answer is known."""
 
 import numpy as np
+import pytest
 
 from zumzum import production as PR
 
@@ -243,3 +244,10 @@ def test_a_silent_lead_is_blank_and_not_covered(tmp_path):
     out, _ = PR.production_sheet(str(tmp_path / "p.png"), [("a", parts, 44100)], "t")
     assert out[0][1]["masking"] == dict(on_top=None, masked=None, median_db=None)
     assert np.isnan(PR.masking(parts["vocals"], [parts["drums"]], 44100)["grid"]["map"]).all()
+
+
+@pytest.mark.parametrize("t0", [-1.0, 5.0, 100.0])
+def test_a_piece_outside_the_parts_is_refused(tmp_path, t0):
+    a = np.random.default_rng(0).normal(0, .1, (2, 4 * 22050))
+    with pytest.raises(ValueError, match="does not lie inside every part"):
+        PR.stems_sheet(str(tmp_path / "s.png"), {"a": a, "b": a}, 22050, "t", t0=t0)
