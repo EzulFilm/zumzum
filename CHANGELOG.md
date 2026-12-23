@@ -2,6 +2,23 @@
 
 What changed in Zumzum, newest first. The language version stays 0.1 until its first breaking change.
 
+## Not released yet
+
+- `tools/match.py` draws match sheets from one text file (TOML) that names the recordings, the hits and the places to
+  follow. The whole file is checked first, and every mistake is listed with its place in it. There is an example with
+  invented sounds in `examples/match`.
+- Match sheets take less time: narrow bands are computed from fewer samples, and the sheets of one part share their
+  maps. The strip of the whole passage can start at bar 1 instead of at the start of the file.
+- Range sheets (`zumzum/ranges.py`) draw a recording over the range of many finished ones that you choose: tone, width, and
+  how far loud and quiet parts lie apart. The sheet says how many points of one record usually lie outside the range of
+  the others.
+- A named place that is too soft to be heard next to the rest of the hit reads "not heard" and gives no advice. A match
+  sheet names the hits that only one of the two recordings plays, even when half of them are missing.
+- A match sheet compares the two recordings only with each other. The number for the reference against itself, the band
+  around each level curve and the milliseconds of single hits are gone, and so is the argument `kinds`.
+- A named place shows no number when the two recordings are not lined up. A silent lead leaves its rows of a groove
+  sheet blank. A start past the end and a hit time that is not a number are refused with a clear message.
+
 ## 2026-12-23
 
 - We added match sheets (`zumzum/match.py`), to match one instrument to a reference: the same hits of both recordings

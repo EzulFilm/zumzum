@@ -219,9 +219,10 @@ change the sound, and their numbers are not a judgement of how it sounds.
 |---|---|---|
 | Do the mixes differ in tone, level or width? | `compare.compare_sheet` | the mixes |
 | How does a song move over time? | `tools/pop_view.py` | the mixes; separated parts are optional |
+| Where is my mix unlike many finished ones? | `ranges.range_sheet` | the mix, and 20 or more recordings you chose |
 | How do the parts share the space? | `production.production_sheet`, `production.stems_sheet` | separated parts |
 | Does the rhythm breathe the same way? Is a bar a loop? | `groove.groove_sheet` | the mix and its tempo; the lead and the rest are optional |
-| What should change in one instrument? | `match.match_sheet` | the same part from both, and the times of its hits |
+| What should change in one instrument? | `tools/match.py`, `match.match_sheet` | the same part from both, and the times of its hits |
 
 Zumzum does not separate parts itself. A separation program changes the sound a little, so when the reference is a
 separated part, put your own mix through the same program and pass the result as `check`: differences that the
@@ -244,11 +245,12 @@ for change in result["changes"]:
 ```
 
 `places` follows a range (Hz) and a moment (ms after the hit) through every hit, after the two are lined up. It says
-"add" or "reduce" only when the difference is larger than chance, and "unsure" when it is not. With fewer than four hits
-it only gives the number. For a part with a pitch, put the ends of the range between two harmonics: one that lies right on
-an end reads 6 dB too low. `onset_times` does not find a hit on the very first sample, so start the files a little before
-it or write the times yourself. The sheet opens with at most three instructions, such as "middle, 200-500 Hz, 50 to 200 ms: ours is 6 dB too quiet". Read them as a place to listen, then
-decide by ear.
+"add" or "reduce" only when the difference is larger than chance, and "unsure" when it is not. A place more than 45 dB
+under the loudest moment in both recordings reads "not heard". With fewer than four hits it only gives the number. For
+a part with a pitch, put the ends of the range between two harmonics: one that lies right on an end reads 6 dB too
+low. `onset_times` does not find a hit on the very first sample, so start the files a little before it or write the
+times yourself. The sheet opens with at most three instructions, such as "middle, 200-500 Hz, 50 to 200 ms: ours is 6
+dB too quiet". Read them as a place to listen, then decide by ear.
 
 What a match sheet cannot tell:
 - With fewer than four hits it gives no instruction, because noisy sounds such as claps differ from hit to hit anyway.
@@ -257,10 +259,57 @@ What a match sheet cannot tell:
 - When yours starts more than 30 ms early or late it says so and stops there. Move your recording, then draw
   the sheet again.
 - The typical hit stays the same when a few hits are missing. The sheet names single hits that differ much from the
-  others; look at the panel with every hit.
+  others, and hits that only one of the two plays; look at the panel with every hit.
 - When one of the two begins softly, it lines them up by the whole sound and says that the start has another shape.
 
 In a groove sheet, bars that hold their notes can't be told from a loop. They stay blank.
+
+### Several sheets from one file
+
+A match file names the recordings, the hits and the places once, and draws all its sheets with one command:
+```
+python examples/match/make_sounds.py                                   # invented sounds with two known differences
+python tools/match.py --check examples/match/example.match.toml        # reads the file and lists the hits it found
+python tools/match.py examples/match/example.match.toml out/match      # one .png and one .json per sheet
+```
+[example.match.toml](../examples/match/example.match.toml) shows every part of the format with a comment:
+
+- `[parts.NAME]`: `reference`, `ours` and, if you have it, `check`. Paths start at the match file and stay in its
+  folder. All files of a part start at the same moment and have one sample rate, at most two channels and 10 minutes.
+  Three stereo files of 10 minutes at 48 kHz are the most for one part.
+- `[grid]`: tempo, beats and steps per bar, and where bar 1 starts. With it a hit can be written as `"bar.step"`, always
+  in quotes, and hits found or given in seconds are named by the nearest step. With four beats in a bar the sheet
+  also shows the whole passage, a sixteenth at a time.
+- `[[sheet]]`: `hits` as `bars` and `steps` (`except` leaves some out), as `times_s`, or found with `find_in`; for a
+  part with a pitch, `notes` instead. `length_ms` is how far to look after each hit. `detail = "fine"` uses narrower
+  bands.
+- `places`: up to three, each at least 5 ms long and 5 % wide. `where`, `hz` and `ms` mean the same as in the
+  instructions on a sheet, so you can copy a line from there. `only` keeps some of the hits.
+
+A mistake stops the program before anything is drawn, and the mistakes are listed together with their place in the
+file. More can show up after you correct them: an entry with a missing key is not read further, and whether each hit
+and place lies inside the recordings is checked last. The exit code is then 2.
+
+### One recording over the range of many
+
+A range sheet draws your recording over a grey range measured from recordings you choose: tone, width, and, for
+whole songs, how far loud and quiet parts lie apart.
+```python
+import soundfile as sf
+from zumzum import ranges
+
+def read(path):
+    x, sr = sf.read(path, always_2d=True)
+    return ranges.measure(x.T, sr)
+
+spread = ranges.spread([read(p) for p in my_files])          # 20 or more, music of the same kind
+ranges.range_sheet("range.png", [("my mix", read("mix.wav"))], spread, "My mix")
+```
+
+Zumzum has no range of its own, because a range only says something about the music it came from. The grey holds
+nine of ten recordings at each point. So most recordings have some points outside it. The sheet tells you how many are
+usual: each of your recordings is compared with the range of all the others. A point outside is a place to listen; it
+doesn't say that something is wrong.
 
 ## The examples
 
