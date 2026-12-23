@@ -218,6 +218,12 @@ def test_named_places_show_a_part_under_a_louder_one(tmp_path):
     assert abs(m["places"][1]["median_gap_db"]) < 1 and m["places"][1]["labels"] == ["1", "3"]
 
 
+def test_recordings_of_different_length_share_the_strip_of_the_whole_passage(tmp_path):
+    a, t = _hits(); b, _ = _hits(seed=1)
+    m = M.match_sheet(str(tmp_path / "x.png"), a, b[:-SR], SR, t[:5], "x", check=b[:-SR // 2], bpm=120)
+    assert (tmp_path / "x.png").exists() and m["check_used"] and not m["changes"]
+
+
 def test_hits_outside_the_recordings_are_refused(tmp_path):
     a, _ = _hits(n=2)
     for times in ([], [50.0, 60.0]):

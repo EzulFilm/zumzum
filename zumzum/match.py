@@ -697,12 +697,13 @@ def match_sheet(path, ref, ours, sr, times, title, check=None, ref_name="referen
         ax.set_title(f"EVERY HIT, {nm}: difference per band (a row of one colour = the sound itself; one column = one wrong hit)",
                      fontsize=11, loc="left", color=sheets.FG)
     if bpm:
-        A, B = cells(PR, 15 / bpm, hop_s), cells(PO, 15 / bpm, hop_s, shift_s=k * hop_s)
+        n = min(P.shape[2] for P in (PR, PO, PC) if P is not None)            # the recordings may differ in length
+        A, B = cells(PR[:, :, :n], 15 / bpm, hop_s), cells(PO[:, :, :n], 15 / bpm, hop_s, shift_s=k * hop_s)
         top = max(np.percentile(v.max(axis=(0, 1)), 95) for v in (A, B))
         lo = top - floor_db
         D = np.where(np.fmax(A, B) > lo, np.maximum(B, lo - 5) - np.maximum(A, lo - 5), 0)
         if PC is not None:
-            c = np.maximum(cells(PC, 15 / bpm, hop_s, shift_s=k * hop_s), lo - 5) - np.maximum(A, lo - 5)
+            c = np.maximum(cells(PC[:, :, :n], 15 / bpm, hop_s, shift_s=k * hop_s), lo - 5) - np.maximum(A, lo - 5)
             D = np.where(_confirmed(D, c, 3.0), D, D * .25)
         for c, nm in enumerate(("middle", "side")):
             ax = fig.add_subplot(gs[5, 6 * c:6 * c + 6]); sheets._style(ax)
