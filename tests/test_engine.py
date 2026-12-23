@@ -62,6 +62,49 @@ check rest_same = untouched(at: rest, max_db: -30)
     assert all(r["pass"] for r in res), res
 
 
+MOMENT = """zumzum 0.1
+sel voice = band(f_hz: 300..3400)
+node g = gain(db: %g)
+layer main = g
+check k = keep(at: voice, tol_db: 1)
+check u = untouched(at: voice, max_db: -15)
+check c = change(at: voice, target_db: 0)
+"""
+
+
+def test_a_short_hole_is_named_and_decides_nothing():
+    x = np.atleast_2d(speechlike(dur=8))
+    prog, outs, _, res = run(MOMENT % 0, x)
+    assert all(r["pass"] and " s it is " not in r["text"] for r in res), res
+    y = x.copy()
+    y[:, int(5 * SR):int(5.1 * SR)] = 0
+    hole = run_checks(prog, x, {k: y for k in outs}, SR)
+    for r in hole:
+        at = float(r["text"].split("; at ")[1].split(" s it is ")[0])
+        assert r["pass"] and abs(at - 5.05) < .06, r
+    # an even change has no odd moment, also at a tempo of loud and quiet; nor does silence
+    for a, b in ((x, x * .9), (x, x * .3), (np.zeros_like(x), np.zeros_like(x)), (x, np.zeros_like(x))):
+        assert not any(" s it is " in r["text"] for r in run_checks(prog, a, {k: b for k in outs}, SR) if r["check"] == "change"), b.max()
+
+
+def test_a_hole_in_a_quiet_moment_is_not_named():
+    """In a moment far under the loudest one any change is large; naming it would send people to nothing."""
+    x = np.atleast_2d(speechlike(dur=10))
+    x[:, 4 * SR:6 * SR] *= 10 ** (-40 / 20)
+    y = x.copy()
+    y[:, 5 * SR:int(5.1 * SR)] = 0
+    prog, outs, _, _ = run(MOMENT % 0, x)
+    assert not any(" s it is " in r["text"] for r in run_checks(prog, x, {k: y for k in outs}, SR))
+
+
+def test_a_selection_without_sound_or_of_one_frame_has_no_odd_moment():
+    from zumzum.measure import odd_moment
+    one, no = np.ones((3, 1)), np.zeros((3, 5))
+    assert odd_moment(one, one, one, np.zeros(1), np.abs, 6) == ""
+    assert odd_moment(no, no, np.ones((3, 5)), np.arange(5) * .01, np.abs, 6) == ""
+    assert odd_moment(np.ones((3, 5)), no, no, np.arange(5) * .01, np.abs, 6) == ""
+
+
 def test_dehum_removes_60hz_and_keeps_speech():
     x = speechlike(dur=4)
     hum = sum(0.02 / k * np.sin(2 * np.pi * 60.1 * k * np.arange(len(x)) / SR + k) for k in range(1, 9))

@@ -314,6 +314,20 @@ def test_pictures_that_were_cut_away_do_not_come_back(made):
     assert "cut away" in verify(old, cut)["steps"][-1]["text"] and not verify(old, cut)["pass"]
 
 
+def test_a_record_of_another_version_says_so_when_it_differs(made, monkeypatch):
+    from tools.convert import run
+    from tools.verify import verify
+    out = made / "o.wav"
+    monkeypatch.setattr(R, "tool_commit", lambda: "a" * 40)
+    run(made / "p.zz", made / "in.wav", out)
+    bad = _forge(out, lambda r: r["checks"][0].update(text="as an old version said it"))
+    assert "of Zumzum wrote" not in verify(bad, made / "in.wav")["steps"][-1]["text"]
+    monkeypatch.setattr(R, "tool_commit", lambda: "b" * 40)
+    assert verify(out, made / "in.wav")["pass"]
+    v = verify(bad, made / "in.wav")
+    assert not v["pass"] and "commit aaaaaaaaaaaa of Zumzum wrote" in v["steps"][-1]["text"]
+
+
 def _swapped(made, out, name, *args):
     """`out` made again by ffmpeg with `args`, with a record that fits the new sound."""
     new = made / (name + out.suffix)

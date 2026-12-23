@@ -4,6 +4,10 @@ What changed in Zumzum, newest first. The language version stays 0.1 until its f
 
 ## Not released yet
 
+- The checks `keep`, `untouched` and `change` name the moment when a tenth of a second stands out, such as a short hole.
+  One number for a long selection hid it. What passes stays the same.
+- When a record can't be made again in the same words and another version of the code wrote it, `verify.py` names that
+  version.
 - `tools/verify.py` compares every field of the repair record when you give it the source. Before, a check that was left
   out of the record, a changed text or an extra field still read VERIFIED. It now says whether the recorded result is
   PASS or FAIL (exit code 3 for FAIL), checks the sound and the picture of videos too, and answers with one line when a

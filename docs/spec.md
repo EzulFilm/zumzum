@@ -169,6 +169,11 @@ there. This was found on 2026-10-28, on the phone example.
 | `change(at, target_db, tol_db: 3)` | the selection's energy changed by target_db, within ±tol_db (after minus before, dB) |
 | `musical_noise(at, max_ratio: 1.5)` | **experimental, not validated**: the kurtosis of the noise-only cells' power (each bin divided by its own mean), after / before, is at most max_ratio. It is present in 0.1 but did not flag plain spectral subtraction in a test, so no example relies on it |
 
+`keep`, `untouched` and `change` give one number for the whole selection, and a short fault can hide in it. When a tenth
+of a second within 20 dB of the loudest one stands out, their text ends with that moment, such as `at 18.05 s it is
+-10.8 dB`: for `keep` and `change`, more than 6 dB (or twice `tol_db`) away; for `untouched`, more than 10 dB over
+`max_db` and over the average. It does not decide whether the check passes.
+
 `hum_drop` needs at least 4,096 samples. On shorter audio it fails with value 0, and its text says the hum was not
 measurable and why.
 

@@ -357,9 +357,11 @@ def _rerun(rec, source, out):
         if isinstance(q.get("tool"), dict):
             q["tool"].pop("commit", None)
     bad = differences(old, new)
+    was, now = rec["tool"].get("commit"), R.tool_commit()
+    other = f"; commit {was[:12]} of Zumzum wrote this record, not this one: check with that one too" if was and now and was != now else ""
     steps.append({"step": "record made again is the same", "pass": not bad,
                   "text": f"every field, {len(res)} checks; numbers within {VALUE_TOL:g}" if not bad
-                  else "; ".join(bad[:8]) + (f"; and {len(bad) - 8} more" if len(bad) > 8 else "")})
+                  else "; ".join(bad[:8]) + (f"; and {len(bad) - 8} more" if len(bad) > 8 else "") + other})
     return steps
 
 

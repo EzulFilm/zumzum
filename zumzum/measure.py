@@ -68,6 +68,21 @@ def core(M, overlap):
     return full.astype(float) if full.any() else (M > 0).astype(float)
 
 
+def odd_moment(Pb, Px, M, times, dev, far, near_db=20.0, window_s=0.1):
+    """One number for a long selection hides a short fault. This names the tenth of a second whose level `Px` over `Pb` (dB, of
+    the selected cells) is furthest away by `dev`, as words for the end of a check's text, or "" when none is further than
+    `far`. Only spans within near_db of the loudest one count, before or after: in a quiet one any change is large."""
+    n = max(1, int(round(window_s / (times[1] - times[0])))) if len(times) > 1 else 1
+    b, x, m = (ndimage.uniform_filter1d(np.asarray(v, float), n, mode="constant") for v in ((Pb * M).sum(0), (Px * M).sum(0), M.sum(0)))
+    b, x = np.maximum(b, 0), np.maximum(x, 0)                              # the running sum can end a hair under zero
+    at = (m > 0) & (M.sum(0) > 0) & (np.maximum(b, x) >= max(b.max(), x.max()) * 10 ** (-near_db / 10))
+    if not at.any() or x.max() <= b.max() * 1e-12 or b.max() <= 0:           # all of it is gone: no moment stands out
+        return ""
+    v = 10 * np.log10(np.maximum(x, b.max() * 1e-12) / np.maximum(b, b.max() * 1e-12))
+    i = int(np.argmax(np.where(at, dev(v), -np.inf)))
+    return f"; at {times[i]:.2f} s it is {v[i]:+.1f} dB" if dev(v[i]) > far else ""
+
+
 def _kurtosis(v):
     """Kurtosis (not excess) of power values: musical noise (isolated surviving peaks) raises it (Uemura et al.)."""
     v = np.asarray(v, dtype=np.float64)
@@ -194,17 +209,19 @@ def run_checks(prog, before, outputs, sr):
             freqs, times = bin_freqs(size, sr), frame_times(Pb.shape[1], size, hop, sr)
             M = core(sel_mask(prog.sels[p["at"]], freqs, times), prog.overlap)
             if kind == "untouched":
-                d = np.atleast_2d(after) - np.atleast_2d(before)
-                v = _db((_spec_power(d, sr, size, hop) * M).sum() / max((Pb * M).sum(), 1e-30))
+                Pd = _spec_power(np.atleast_2d(after) - np.atleast_2d(before), sr, size, hop)
+                v = _db((Pd * M).sum() / max((Pb * M).sum(), 1e-30))
+                odd = odd_moment(Pb, Pd, M, times, lambda q: q, max(v, p["max_db"]) + 10)
                 r.update({"pass": v <= p["max_db"], "value": round(v, 2),
                           "text": f"change inside {p['at']} is {v:.1f} dB relative to the original "
-                                  f"(allowed <= {p['max_db']:g} dB)"})
+                                  f"(allowed <= {p['max_db']:g} dB){odd}"})
             else:
                 Pa = power("after:" + c["layer"], after)
                 if kind == "change":
                     v = _db((Pa * M).sum()) - _db((Pb * M).sum())
                     r.update({"pass": abs(v - p["target_db"]) <= p["tol_db"], "value": round(v, 2),
-                              "text": f"{p['at']} changed by {v:+.1f} dB (asked {p['target_db']:+g} +- {p['tol_db']:g})"})
+                              "text": f"{p['at']} changed by {v:+.1f} dB (asked {p['target_db']:+g} +- {p['tol_db']:g})"
+                                      + odd_moment(Pb, Pa, M, times, lambda q: np.abs(q - v), max(6, 2 * p["tol_db"]))})
                 elif kind == "drop":
                     v = _db((Pb * M).sum()) - _db((Pa * M).sum())
                     r.update({"pass": v >= p["min_db"], "value": round(v, 2),
@@ -223,7 +240,8 @@ def run_checks(prog, before, outputs, sr):
                                 worst, band = dlt, lo
                     where = f" (worst: the octave from {band:g} Hz)" if band else ""
                     r.update({"pass": abs(worst) <= p["tol_db"], "value": round(worst, 2),
-                              "text": f"{p['at']} changed by {worst:+.2f} dB{where}, allowed +-{p['tol_db']:g} dB"})
+                              "text": f"{p['at']} changed by {worst:+.2f} dB{where}, allowed +-{p['tol_db']:g} dB"
+                                      + odd_moment(Pb, Pa, M, times, np.abs, max(6, 2 * p["tol_db"]))})
         elif kind == "hum_drop" and np.atleast_2d(before).shape[1] < 4096:
             r.update({"pass": False, "value": 0.0,
                       "text": f"hum not measurable: the audio has {np.atleast_2d(before).shape[1]} samples, fewer than "
