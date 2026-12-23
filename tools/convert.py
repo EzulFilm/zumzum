@@ -7,7 +7,8 @@ ffmpeg (on PATH, not bundled) decodes the sound to 32-bit float WAV at its own r
 program against that sound's length and rate, renders it, and measures its checks and the damage gate. ffmpeg then
 encodes the output by its extension: .mp3 as MP3 (LAME, 192 kb/s), .m4a as AAC 192 kb/s, .flac as FLAC, .wav as
 16-bit PCM; for .mp4 / .mov / .mkv the input's video stream is copied bit for bit, whole, and the sound is AAC and
-starts where it did in the input.
+starts where it did in the input. Pictures that were cut away without encoding are still in such a file, only hidden: .mp4
+and .mov keep them hidden, .mkv would show them again and is refused.
 Results go to <output>.json; the repair record goes into the output and <output>.zzr.json (tools/verify.py).
 """
 
@@ -81,6 +82,13 @@ def decode(src, wav):
            "-c:a", "pcm_f32le", str(wav))
 
 
+def hidden(src):
+    """How many pictures of a video are in the file but not shown: a cut without encoding leaves them there."""
+    p = subprocess.run(["ffprobe", "-v", "error", *local(src), "-select_streams", "V:0", "-show_entries", "packet=flags", "-of",
+                        "csv=p=0"], check=True, capture_output=True, text=True).stdout
+    return sum("D" in q for q in p.splitlines())
+
+
 def _late(src):
     """How long after the start of the file its first audio stream begins, in seconds."""
     out = subprocess.run(["ffprobe", "-v", "error", *local(src), "-select_streams", "a:0", "-show_entries",
@@ -122,6 +130,9 @@ def run(program, src, dst, sheet_path=None, title=None, overwrite=False):
         for p in outputs:
             if p.exists():
                 raise SystemExit(f"{p} exists; pass --overwrite to replace it")
+    if ext == ".mkv" and hidden(src):
+        raise SystemExit(f"{src}: pictures were cut away here but are still in the file, and .mkv would show them again; "
+                         "write .mp4 or .mov")
     with tempfile.TemporaryDirectory() as tmp:
         wav_in, wav_out = Path(tmp) / "in.wav", Path(tmp) / "out.wav"
         decode(src, wav_in)

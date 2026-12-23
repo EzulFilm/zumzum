@@ -271,7 +271,8 @@ commit (or null) and a name of one line. Encoder arguments that Zumzum does not 
 
 A file must hold exactly one sound track, in the recorded format, because a player may choose another one than
 `verify.py` reads. A video must also hold exactly one picture. Its picture is not in the record: only with the source is
-it compared, every packet and its time, and so is the moment when the sound starts. When the side file says something else
+it compared, every packet and its time, and so is the moment when the sound starts. An `.mkv` that shows pictures which
+were cut away in the source is not verified. When the side file says something else
 than the record inside the file, `verify.py` uses the one inside and says so.
 
 | exit code | last line |

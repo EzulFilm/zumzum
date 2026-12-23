@@ -289,6 +289,31 @@ def test_sound_without_a_pause_is_decoded_as_it_is(made):
         assert R.pcm_sha256(src) == R.pcm_sha256(made / "d.wav"), ext
 
 
+def test_pictures_that_were_cut_away_do_not_come_back(made):
+    from tools import convert
+    from tools.verify import verify
+    save(made / "in.wav", .3 * np.sin(2 * np.pi * 330 * np.arange(4 * 44100) / 44100)[None], 44100)
+    film, cut = _film(made, "film.mp4", seconds=4, more=("-g", "100")), made / "cut.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-ss", "2.3", "-i", str(film), "-c", "copy", str(cut)], check=True)
+    if not convert.hidden(cut):
+        pytest.skip("this ffmpeg cuts in another way")
+    assert not convert.hidden(film)
+    with pytest.raises(SystemExit, match="cut away"):
+        convert.run(made / "p.zz", cut, made / "o.mkv")
+    assert not list(made.glob("o.*"))
+    for ext in (".mp4", ".mov"):
+        out = made / ("o" + ext)
+        convert.run(made / "p.zz", cut, out, overwrite=True)
+        assert convert.hidden(out) == convert.hidden(cut) and verify(out, cut)["pass"]
+    # an .mkv from an earlier version, with a record that fits its sound
+    old = made / "old.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-c", "copy", str(old)], check=True)
+    rec = __import__("json").loads(R.read(out)[0])
+    rec["delivered"]["pcm_sha256"] = R.pcm_sha256(old)
+    R.attach(old, rec)
+    assert "cut away" in verify(old, cut)["steps"][-1]["text"] and not verify(old, cut)["pass"]
+
+
 def _swapped(made, out, name, *args):
     """`out` made again by ffmpeg with `args`, with a record that fits the new sound."""
     new = made / (name + out.suffix)

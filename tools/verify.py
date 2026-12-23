@@ -31,7 +31,7 @@ sys.path.insert(0, str(ROOT))
 
 import numpy as np  # noqa: E402
 
-from tools.convert import AUDIO, VIDEO, VIDEO_SOUND, decode, write  # noqa: E402
+from tools.convert import AUDIO, VIDEO, VIDEO_SOUND, decode, hidden, write  # noqa: E402
 from zumzum import record as R  # noqa: E402
 from zumzum.specs import SPECS  # noqa: E402
 
@@ -307,6 +307,8 @@ def _rerun(rec, source, out):
     enc = _encode(rec, ext)
     if enc is None:
         return [{"step": "re-run", "pass": False, "text": f"the recorded encoder arguments are not ones Zumzum uses for {ext}"}]
+    if ext == ".mkv" and hidden(source):
+        return [{"step": "picture is the source's", "pass": False, "text": "it shows pictures that were cut away in the source"}]
     with tempfile.TemporaryDirectory() as tmp:
         x, sr = _decode(source, tmp, "source")
         try:
