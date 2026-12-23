@@ -36,6 +36,8 @@ spectrograms before and after), `talk.json` (the numbers before and after) and a
   Audible (ACX), the EBU or ATSC; targets are taken from their published specifications.
 - Can turn sound down only (`attenuate`): everything you hear comes from your recording; it can only lower parts
   of it, never add sound.
+- Draws a recording next to a reference, to show where the two differ: the whole mix, its parts, its groove, or one
+  instrument hit by hit. These sheets only measure; they never change the sound.
 - Puts a repair record in every output: the program, each check's result, and hashes of the source and the result.
 
 ## What it doesn't do

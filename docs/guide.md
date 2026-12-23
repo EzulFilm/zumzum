@@ -16,7 +16,8 @@ one pause, and the hiss in another pause goes down about 21 dB while the band wi
 
 **Contents:** [A program](#a-program) · [Quick start](#quick-start) · [Your own file](#your-own-file) ·
 [Delivery rules](#delivery-rules-fix---spec) · [The repair record](#the-repair-record) ·
-[Turning sound down only](#turning-sound-down-only) · [The examples](#the-examples) ·
+[Turning sound down only](#turning-sound-down-only) ·
+[Comparing with a reference](#comparing-with-a-reference) · [The examples](#the-examples) ·
 [Asking in words](#asking-in-words) · [Limits](#limits)
 
 ## A program
@@ -208,6 +209,42 @@ The `attenuated` check measures this on every run (no part of the output's own a
 input, by default), and the result is written into the repair record. The full program is
 [examples/cylinder_attenuate.zz](../examples/cylinder_attenuate.zz). Turning sound down can still remove something you
 wanted, so listen to the result.
+
+## Comparing with a reference
+
+These sheets put your recording next to another one and measure the differences. They are for review: they never
+change the sound, and their numbers are not a judgement of how it sounds.
+
+| question | sheet | needs |
+|---|---|---|
+| Do the mixes differ in tone, level or width? | `compare.compare_sheet` | the mixes |
+| How does a song move over time? | `tools/pop_view.py` | the mixes; separated parts are optional |
+| How do the parts share the space? | `production.production_sheet`, `production.stems_sheet` | separated parts |
+| Does the rhythm breathe the same way? Is a bar a loop? | `groove.groove_sheet` | the mix and its tempo; the lead and the rest are optional |
+| What should change in one instrument? | `match.match_sheet` | the same part from both, and the times of its hits |
+
+Zumzum does not separate parts itself. A separation program changes the sound a little, so when the reference is a
+separated part, put your own mix through the same program and pass the result as `check`: differences that the
+separation may have made are then drawn faint.
+
+A match sheet of one drum, with the hits found in the reference. Both files must start at the same moment and play the
+same hits:
+```python
+import soundfile as sf
+from zumzum import match, production
+
+ref, sr = sf.read("reference_kick.wav", always_2d=True)
+ours, _ = sf.read("our_kick.wav", always_2d=True)
+hits = production.onset_times(ref.T, sr)
+result = match.match_sheet("kick.png", ref.T, ours.T, sr, hits, "Kick",
+                           places=[("Body", "middle", (200, 400), (15, 80))])
+for change in result["changes"]:
+    print(change)
+```
+
+`places` follows a range (Hz) and a moment (ms after the hit) through every hit. The sheet opens with at most three
+instructions, such as "middle, 200-500 Hz, 50 to 200 ms: ours is 6 dB too quiet". Read them as a place to listen, then
+decide by ear.
 
 ## The examples
 
