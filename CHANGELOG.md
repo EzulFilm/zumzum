@@ -20,6 +20,15 @@ What changed in Zumzum, newest first. The language version stays 0.1 until its f
   how the lead's tone moves, where it stands between middle and sides, how noisy it is and how far it stands over the
   rest. The measures behind them (accents per sixteenth, bass colour, level through one cycle) can be called alone.
 
+## 2026-11-30
+
+- We added production sheets (`zumzum/production.py`), which show how the parts of a mix work together. From separated
+  parts they measure how far the bass dips at each kick, where the lead is covered by another part, how much sound
+  follows each hit, how dense each part is, and where it sits between left and right. `production_sheet` puts several
+  records side by side; `stems_sheet` shows the parts of one mix and where they pile up. `onset_times` finds the hits.
+- We added compare sheets (`zumzum/compare.py`) and the pop view (`tools/pop_view.py`), which show several recordings
+  on the same scales, and corrected how the before and after sheets draw waveforms, time axes and levels.
+
 ## 2026-11-12
 
 - The rules driver reads more ways of saying it: a phone in other words (telephone, number pad, push-button keys),
