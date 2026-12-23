@@ -97,6 +97,25 @@ def test_a_hole_in_a_quiet_moment_is_not_named():
     assert not any(" s it is " in r["text"] for r in run_checks(prog, x, {k: y for k in outs}, SR))
 
 
+def test_a_loud_knock_does_not_hide_a_hole_elsewhere():
+    x = np.atleast_2d(speechlike(dur=8)) * .03
+    x[:, SR:SR + 4800] += .9 * np.sin(2 * np.pi * 800 * np.arange(4800) / SR) * np.hanning(4800)
+    y = x.copy()
+    y[:, 5 * SR:int(5.1 * SR)] = 0
+    prog, outs, _, _ = run(MOMENT % 0, x)
+    r = run_checks(prog, x, {k: y for k in outs}, SR)[0]
+    assert r["pass"] and abs(float(r["text"].split("; at ")[1].split(" s it is ")[0]) - 5.05) < .06, r
+
+
+def test_a_pause_that_is_lowered_is_no_odd_moment():
+    x = np.atleast_2d(speechlike(dur=8))
+    x[:, 5 * SR:int(5.1 * SR)] *= 10 ** (-12 / 20)
+    y = x.copy()
+    y[:, 5 * SR:int(5.1 * SR)] *= 10 ** (-12 / 20)
+    prog, outs, _, _ = run(MOMENT % 0, x)
+    assert not any(" s it is " in r["text"] for r in run_checks(prog, x, {k: y for k in outs}, SR) if r["check"] != "untouched")
+
+
 def test_a_selection_without_sound_or_of_one_frame_has_no_odd_moment():
     from zumzum.measure import odd_moment
     one, no = np.ones((3, 1)), np.zeros((3, 5))

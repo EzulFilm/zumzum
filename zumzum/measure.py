@@ -68,19 +68,32 @@ def core(M, overlap):
     return full.astype(float) if full.any() else (M > 0).astype(float)
 
 
-def odd_moment(Pb, Px, M, times, dev, far, near_db=20.0, window_s=0.1):
+def odd_moment(Pb, Px, M, times, dev, far, length_s=0.1, near_db=20.0, floor_db=50.0, apart_db=6.0):
     """One number for a long selection hides a short fault. This names the tenth of a second whose level `Px` over `Pb` (dB, of
-    the selected cells) is furthest away by `dev`, as words for the end of a check's text, or "" when none is further than
-    `far`. Only spans within near_db of the loudest one count, before or after: in a quiet one any change is large."""
-    n = max(1, int(round(window_s / (times[1] - times[0])))) if len(times) > 1 else 1
-    b, x, m = (ndimage.uniform_filter1d(np.asarray(v, float), n, mode="constant") for v in ((Pb * M).sum(0), (Px * M).sum(0), M.sum(0)))
-    b, x = np.maximum(b, 0), np.maximum(x, 0)                              # the running sum can end a hair under zero
-    at = (m > 0) & (M.sum(0) > 0) & (np.maximum(b, x) >= max(b.max(), x.max()) * 10 ** (-near_db / 10))
-    if not at.any() or x.max() <= b.max() * 1e-12 or b.max() <= 0:           # all of it is gone: no moment stands out
+    the selected cells) is furthest away by `dev`, as words for the end of a check's text, or "" when none is further than `far`.
+
+    A moment stands out when it is apart_db away from the moments 0.2 s before AND after it, and when the sound there was not
+    softer than on both sides before the edit: a pause that noise reduction lowers is no fault. It must lie within near_db of
+    the loudest sound around it and within floor_db of the loudest of all, so that one knock does not hide the rest."""
+    step = times[1] - times[0] if len(times) > 1 else 0
+    pb, px, some = (Pb * M).sum(0).astype(float), (Px * M).sum(0).astype(float), M.sum(0) > 0
+    if not step or pb.max() <= 0 or px.max() <= pb.max() * 1e-12:                  # nothing there, or all of it is gone
         return ""
-    v = 10 * np.log10(np.maximum(x, b.max() * 1e-12) / np.maximum(b, b.max() * 1e-12))
-    i = int(np.argmax(np.where(at, dev(v), -np.inf)))
-    return f"; at {times[i]:.2f} s it is {v[i]:+.1f} dB" if dev(v[i]) > far else ""
+    n, off, around = (max(1, int(round(q / step))) for q in (length_s, 2 * length_s, 3.0))
+    if 2 * off >= len(times):
+        return ""
+    b, x = (np.maximum(ndimage.uniform_filter1d(v, n, mode="constant"), 0) for v in (pb, px))
+    low, loud = b.max() * 1e-12, np.maximum(b, x)
+    B, v = 10 * np.log10(np.maximum(b, low)), 10 * np.log10(np.maximum(x, low) / np.maximum(b, low))
+    c = np.arange(off, len(times) - off)                                           # with a moment on both sides
+    at = some[c] & some[c - off] & some[c + off] & (dev(v[c]) > far)
+    at &= loud[c] >= np.maximum(ndimage.maximum_filter1d(loud, around)[c] * 10 ** (-near_db / 10), loud.max() * 10 ** (-floor_db / 10))
+    at &= np.minimum(np.abs(v[c] - v[c - off]), np.abs(v[c] - v[c + off])) > apart_db
+    at &= B[c] >= np.minimum(B[c - off], B[c + off]) - apart_db
+    if not at.any():
+        return ""
+    i = c[int(np.argmax(np.where(at, dev(v[c]), -np.inf)))]
+    return f"; at {times[i]:.2f} s it is {v[i]:+.1f} dB"
 
 
 def _kurtosis(v):
