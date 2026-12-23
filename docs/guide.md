@@ -188,7 +188,8 @@ python tools/verify.py out/talk.mp3 --source talk.wav
 `verify.py` checks the record's hash and that the file still holds the audio the record describes. Given the source,
 it also runs the program again, makes the record again and compares every field. Use the source when it matters:
 without it, someone who changes the file and the record together is not found out. The last line says whether the
-record is true and whether the recorded result is PASS or FAIL. The format and the exit codes are in
+record is true and whether the recorded result is PASS or FAIL. For a video, the source is also needed to check the
+picture. The format and the exit codes are in
 [docs/spec.md](spec.md), section 11.
 
 ## Turning sound down only
@@ -248,7 +249,7 @@ for change in result["changes"]:
 
 `places` follows a range (Hz) and a moment (ms after the hit) through every hit, after the two are lined up. It says
 "add" or "reduce" only when the difference is larger than chance, and "unsure" when it is not. A place more than 45 dB
-under the loudest moment in both recordings reads "not heard". With fewer than four hits it only gives the number. For
+under the loudest moment in both recordings reads "too soft". With fewer than four hits it only gives the number. For
 a part with a pitch, put the ends of the range between two harmonics: one that lies right on an end reads 6 dB too
 low. `onset_times` does not find a hit on the very first sample, so start the files a little before it or write the
 times yourself. The sheet opens with at most three instructions, such as "middle, 200-500 Hz, 50 to 200 ms: ours is 6

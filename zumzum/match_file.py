@@ -19,6 +19,7 @@ from . import audio, match, production, windows
 from .errors import CheckError
 
 MAX_BYTES, MAX_SHEETS, MAX_HITS, MAX_SECONDS = 1_000_000, 40, 400, 600
+MAX_SHEET_S = 400                                        # hits x length_ms of one sheet: 5000 ms of 400 hits took 11 GB
 MIN_SECONDS = .2
 MAX_SAMPLES = 180_000_000                                # of all files of one part: 3 stereo files of 10 minutes at 48 kHz
 DEVICES = {"con", "prn", "aux", "nul", *(f"{n}{i}" for n in ("com", "lpt") for i in range(1, 10))}   # no file names on Windows
@@ -323,6 +324,10 @@ def _resolve(r, s, part, sound, grid):
             r.bad(s["at"], f"{len(s['times'])} hits: at most {MAX_HITS}")
         elif not s["times"] and "at" in h:
             r.bad(s["at"], "no hits are left")
+    n = len(s["times"])
+    if n <= MAX_HITS and n * s["length"] / 1000 > MAX_SHEET_S:
+        r.bad(s["at"], f"{n} hits of {s['length']:g} ms are {n * s['length'] / 1000:g} s together: at most {MAX_SHEET_S} s. "
+                       "Make length_ms shorter or the hits fewer")
     late = [f"{n} ({t:.2f} s)" for n, t in zip(s["labels"], s["times"]) if not 0 <= t < part["end"]]
     if late:
         r.bad(s["at"], f"outside the recordings (0 to {part['end']:.2f} s): {', '.join(late[:5])}{' ...' if len(late) > 5 else ''}")

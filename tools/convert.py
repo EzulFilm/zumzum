@@ -6,7 +6,8 @@ An existing output (its .json or the sheet) is refused unless --overwrite is giv
 ffmpeg (on PATH, not bundled) decodes the sound to 32-bit float WAV at its own rate and channels. Zumzum checks the
 program against that sound's length and rate, renders it, and measures its checks and the damage gate. ffmpeg then
 encodes the output by its extension: .mp3 as MP3 (LAME, 192 kb/s), .m4a as AAC 192 kb/s, .flac as FLAC, .wav as
-16-bit PCM; for .mp4 / .mov / .mkv the input's video stream is copied bit for bit and the sound is AAC.
+16-bit PCM; for .mp4 / .mov / .mkv the input's video stream is copied bit for bit, whole, and the sound is AAC and
+starts where it did in the input.
 Results go to <output>.json; the repair record goes into the output and <output>.zzr.json (tools/verify.py).
 """
 
@@ -30,6 +31,7 @@ from zumzum.ops import LIMITS  # noqa: E402
 AUDIO = {".mp3": ["-c:a", "libmp3lame", "-b:a", "192k"], ".m4a": ["-c:a", "aac", "-b:a", "192k"],
          ".flac": ["-c:a", "flac"], ".wav": ["-c:a", "pcm_s16le"]}
 VIDEO = (".mp4", ".mov", ".mkv")
+VIDEO_SOUND = ["-c:a", "aac", "-b:a", "192k"]
 FORMATS = "wav,flac,mp3,ogg,mov,mp4,matroska,webm,aac"  # input demuxers ffmpeg may use
 
 
@@ -71,6 +73,27 @@ def probe(src):
     return min(LIMITS["duration_s"], LIMITS["samples"] / (ch * sr)) + 1, sr, ch
 
 
+def _late(src):
+    """How long after the start of the file its first audio stream begins, in seconds."""
+    out = subprocess.run(["ffprobe", "-v", "error", *local(src), "-select_streams", "a:0", "-show_entries",
+                          "stream=start_time:format=start_time", "-of", "json"], check=True, capture_output=True, text=True).stdout
+    d = json.loads(out)
+    try:
+        t = float(d["streams"][0]["start_time"]) - float(d["format"]["start_time"])
+    except (KeyError, IndexError, ValueError):
+        return 0.0
+    return t if 0 < t < LIMITS["duration_s"] else 0.0
+
+
+def write(wav, src, dst, encode, replace=True):
+    """Encode the sound `wav` into `dst`. A video gets the picture of `src`, copied bit for bit, and the sound starts as
+    long after it as in `src`."""
+    if Path(dst).suffix.lower() not in VIDEO:
+        return ffmpeg(*local(wav), *encode, str(dst), replace=replace)
+    ffmpeg(*local(src), "-itsoffset", f"{_late(src):.6f}", *local(wav), "-map", "0:V:0", "-map", "1:a:0", "-c:v", "copy",
+           *encode, "-movflags", "+faststart", str(dst), replace=replace)
+
+
 def apart(inputs, outputs):
     """Refuse to write over an input or to write two outputs into one file, also under another name (a link, ./)."""
     files = [(Path(p), k < len(inputs)) for k, p in enumerate((*inputs, *outputs))]
@@ -103,15 +126,11 @@ def run(program, src, dst, sheet_path=None, title=None, overwrite=False):
         res = run_checks(prog, x, outs, sr)
         dmg = damage(x, y, prog, sr)
         save(wav_out, y, sr)
-        if ext in VIDEO:
-            ffmpeg(*local(src), *local(wav_out), "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
-                   "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(dst), replace=overwrite)
-        else:
-            ffmpeg(*local(wav_out), *AUDIO[ext], str(dst), replace=overwrite)
+        enc = AUDIO.get(ext, VIDEO_SOUND)
+        write(wav_out, src, dst, enc, replace=overwrite)
     checks = [{k: (bool(v) if k == "pass" else (None if v is None else float(v)) if k == "value" else v)
                for k, v in r.items()} for r in res]
     from zumzum import record
-    enc = AUDIO[ext] if ext in AUDIO else ["-c:a", "aac", "-b:a", "192k"]
     rec = record.make(src, Path(program).read_text(encoding="utf-8"), checks, dmg, dst, enc, nodes=info)
     digest = record.attach(dst, rec)  # the repair record, inside the file and in <output>.zzr.json
     if sheet_path:

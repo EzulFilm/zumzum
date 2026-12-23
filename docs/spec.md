@@ -266,8 +266,13 @@ it; MP3: ID3v2 `TXXX`; FLAC / Ogg: Vorbis comments; M4A / MP4: a metadata item) 
 audio's hash with the recorded one. Given the source it also checks the source's hash, runs the program again, compares
 the re-made output with the delivered one (the same hash, or the same length and a difference under -90 dB of the
 output), makes the whole record again and compares every field. Numbers may differ by 0.01 or one unit of their last
-digit. Not compared: the date (`made`), the commit of the code and the two file names. Encoder arguments that Zumzum does
-not write are refused.
+digit. Not compared: the date (`made`), the commit of the code and the two file names; they only have to be a date, a
+commit (or null) and a name of one line. Encoder arguments that Zumzum does not write are refused.
+
+A file must hold exactly one sound track, in the recorded format, because a player may choose another one than
+`verify.py` reads. A video must also hold exactly one picture. Its picture is not in the record: only with the source is
+it compared, every packet and its time, and so is the moment when the sound starts. When the side file says something else
+than the record inside the file, `verify.py` uses the one inside and says so.
 
 | exit code | last line |
 |---|---|

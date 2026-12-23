@@ -100,6 +100,15 @@ def test_check_draws_nothing(example, tmp_path, capsys):
     assert "kick: 7 hits: 1.9 2.1" in capsys.readouterr().out and not list(example.rglob("*.png"))
 
 
+def test_many_long_hits_are_refused_before_they_fill_the_memory(example):
+    old = 'length_ms = 200\nhits = { times_s = [1.1, 2.1, 3.1, 4.1] }'
+    many = "hits = { times_s = [" + ", ".join(f"{1 + i / 200:.3f}" for i in range(400)) + "] }"
+    p = _problems(example, _swap(example, (old, "length_ms = 1001\n" + many)))
+    assert len(p) == 1 and "400 hits of 1001 ms are 400.4 s together: at most 400 s" in p[0], p
+    (example / "ok.toml").write_text(_swap(example, (old, "length_ms = 1000\n" + many)), "utf-8")
+    assert any(len(s["times"]) == 400 for s in F.load(example / "ok.toml")["sheets"])
+
+
 def test_every_problem_is_in_one_list_and_nothing_is_drawn(example, tmp_path, capsys):
     s = _swap(example, ("bpm = 120", "bpm = 1200"), ("length_ms = 200 ", "lenght_ms = 200 "), ('where = "middle"', 'where = "center"'),
               ('ours = "ours/bass.wav"', 'ours = "ours/none.wav"'), ("loud_db = 12", "loud_db = true"))

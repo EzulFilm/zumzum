@@ -561,7 +561,7 @@ def _table(ax, bal, c, nm, ref_name, our_name, chg):
             j = [k for k, t in enumerate(bal["spans"]) if q["ms"][0] <= round(t[0] * 1000) and round(t[1] * 1000) <= q["ms"][1]]
             ax.add_patch(plt.Rectangle((j[0] - .47, i[0] - .47), len(j) - .06, len(i) - .06, fill=False, ec="#fff", lw=2))
             ax.text(j[0] - .4, i[-1] + .38, str(n), color="#fff", fontsize=13, fontweight="bold", ha="left", va="top")
-    ax.set_title(f"{nm}: {our_name} minus {ref_name}, dB. Grey = small or unsure, . = not heard, ? = separation",
+    ax.set_title(f"{nm}: {our_name} minus {ref_name}, dB. Grey = small or unsure, . = too soft, ? = separation",
                  fontsize=10, loc="left", color=sheets.FG)
 
 

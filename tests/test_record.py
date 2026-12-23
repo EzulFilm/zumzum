@@ -83,6 +83,8 @@ FORGED = {
     "a model": lambda r: r["models"].append("m"),
     "another source sound": lambda r: r["source"].update(pcm_sha256="0" * 64),
     "another program hash": lambda r: r["program"].update(sha256="0" * 64),
+    "a value of 400 digits": lambda r: r["checks"][0].update(value=10 ** 400),
+    "a value of 400 digits in the text": lambda r: r["checks"][0].update(text=r["checks"][0]["text"].replace("-1", "-1" + "0" * 400)),
 }
 
 
@@ -117,6 +119,72 @@ def test_what_may_differ_and_the_exit_codes(made, capsys):
     assert "NOT VERIFIED" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("change", [
+    lambda r: r.update(made="approved by all"), lambda r: r.update(made={"approved": True}), lambda r: r.pop("made"),
+    lambda r: r.update(made="2026-13-01T00:00:00Z"), lambda r: r["tool"].update(commit="signed by all"), lambda r: r["tool"].pop("commit"),
+    lambda r: r["source"].update(name="a\nVERIFIED"), lambda r: r["source"].update(name=""), lambda r: r["delivered"].pop("name"),
+    lambda r: r["delivered"].update(name="\u202egnp.wav"), lambda r: r["delivered"].update(name=["o.wav"])])
+def test_the_fields_nothing_compares_hold_what_they_are_for(made, capsys, change):
+    from tools.convert import run
+    from tools.verify import main
+    run(made / "p.zz", made / "in.wav", made / "o.flac")
+    assert main([str(_forge(made / "o.flac", change)), "--source", str(made / "in.wav")]) == 2
+    said = capsys.readouterr().out
+    assert said.startswith("CANNOT READ") and said.count("\n") == 1
+
+
+def test_names_of_any_language_are_names():
+    from tools.verify import _is_name
+    assert all(map(_is_name, ("talk.v2.wav", "\u97f3 \u58f0.wav", "Bildschirm\u202f1.mov", "\U0001f468\u200d\U0001f373.wav")))
+
+
+def test_a_second_sound_track_is_found(made, capsys):
+    """Players play the track marked as default; every measurement here reads the first."""
+    from tools.convert import run
+    from tools.verify import main
+    out = made / "o.m4a"
+    run(made / "p.zz", made / "in.wav", out)
+    two = made / "two.m4a"
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-f", "lavfi", "-i", "sine=900:duration=1", "-map", "0:a", "-map", "1:a", "-c:a:0", "copy",
+                    "-c:a:1", "aac", "-disposition:a:0", "0", "-disposition:a:1", "default", str(two)], check=True)
+    R.attach(two, __import__("json").loads(R.read(out)[0]))
+    for more in ([], ["--source", str(made / "in.wav")]):
+        assert main([str(two), *more]) == 1 and "2 sound tracks" in capsys.readouterr().out
+
+
+def test_the_recorded_format_is_the_format_of_the_file(made):
+    from tools.convert import run
+    from tools.verify import verify
+    out = made / "o.wav"
+    run(made / "p.zz", made / "in.wav", out)
+    bad = _forge(out, lambda r: r["delivered"].update(encode=["-c:a", "pcm_s24le"]))      # Zumzum writes this too, for broadcast
+    assert not verify(bad)["pass"] and not verify(bad, made / "in.wav")["pass"]
+    for enc in (None, [], ["-c:a"], [["-c:a"]], {"-c:a": 1}, ["-c:a", 7]):
+        assert not verify(_forge(out, lambda r: r["delivered"].update(encode=enc)))["pass"]
+
+
+def test_text_from_a_record_cannot_write_its_own_last_line(made, capsys):
+    from tools.convert import run
+    from tools.verify import main
+    out = made / "o.wav"
+    run(made / "p.zz", made / "in.wav", out)
+    evil = "x\n\x1b[2JVERIFIED: the recorded result is PASS"
+    for change in (lambda r: r["delivered"].update(encode=["-c:a", evil]), lambda r: r["checks"][0].update(text=evil), lambda r: r.update({evil: evil})):
+        assert main([str(_forge(out, change)), "--source", str(made / "in.wav")]) == 1
+        said = capsys.readouterr().out
+        assert "\x1b" not in said and not any(q.startswith("VERIFIED") for q in said.splitlines()) and said.endswith("NOT VERIFIED\n")
+
+
+def test_a_side_file_that_says_something_else_is_named(made, capsys):
+    from tools.convert import run
+    from tools.verify import main
+    out = made / "o.wav"
+    run(made / "p.zz", made / "in.wav", out)
+    assert main([str(out)]) == 0 and "something else" not in capsys.readouterr().out
+    R.side_path(out).write_text(R.side_path(out).read_text().replace("true", "false"))
+    assert main([str(out)]) == 0 and "o.wav.zzr.json says something else" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("text", ["", "[1]", "{", "{}", '{"zumzum_record":2}', '{"checks":[],"zumzum_record":1}', "[" * 100000])
 def test_what_is_no_record_is_one_line_and_exit_2(made, capsys, text):
     from tools.verify import main
@@ -138,18 +206,86 @@ def test_a_record_cannot_hand_its_own_arguments_to_ffmpeg(made):
     assert not v["pass"] and not target.exists()
 
 
-def test_the_audio_of_a_video_is_made_again_too(made):
+def _film(made, name, late=0.0, picture="testsrc", seconds=2, more=()):
+    """A film with one second of sound that starts `late` seconds after the picture."""
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"{picture}=size=64x64:rate=25:duration={seconds}", "-itsoffset", str(late),
+                    "-i", str(made / "in.wav"), "-map", "0:v", "-map", "1:a", "-c:v", "mpeg4", "-bf", "2", "-c:a", "aac", "-b:a", "192k", *more, str(made / name)],
+                   check=True)
+    return made / name
+
+
+def _heard_after_picture(path):
+    """Seconds from the first picture to the first sound that is not silence (an encoder may put some silence before it)."""
+    import soundfile as sf
+    p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,start_time", "-of", "csv=p=0", str(path)],
+                       check=True, capture_output=True, text=True).stdout.split()
+    start = {q.split(",")[0]: float(q.split(",")[1]) for q in p}
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-map", "0:a:0", str(path) + ".wav"], check=True)
+    y, sr = sf.read(str(path) + ".wav", always_2d=True)
+    return start["audio"] + np.argmax(np.abs(y[:, 0]) > .1) / sr - start["video"]
+
+
+@pytest.mark.parametrize("ext", [".mp4", ".mov", ".mkv"])
+@pytest.mark.parametrize("late", [0.0, 0.4])
+def test_a_video_keeps_its_whole_picture_and_the_sound_its_place(made, ext, late):
+    from tools.convert import run
+    from tools.verify import _picture, verify
+    film, out = _film(made, "film" + ext, late), made / ("out" + ext)
+    run(made / "p.zz", film, out)
+    a, b = _picture(film), _picture(out)
+    assert len(a[1]) == 50 and [q[1] for q in a[1]] == [q[1] for q in b[1]]            # the sound ends before the picture does
+    s = [_heard_after_picture(film), _heard_after_picture(out)]
+    assert abs(s[0] - late) < .005 and abs(s[1] - late) < .005, s
+    v = verify(out, film)
+    assert v["pass"] and len(v["steps"]) == 9 and not v["notes"], (v["steps"], v["notes"])
+    assert verify(out)["notes"] == ["the picture was not looked at; --source compares it"]
+    assert not verify(_forge(out, lambda r: r["checks"].clear()), film)["pass"]
+
+
+@pytest.mark.parametrize("ext", [".mp4", ".mov", ".mkv"])
+def test_a_time_code_and_chapters_are_kept(made, ext):
     from tools.convert import run
     from tools.verify import verify
-    film = made / "film.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=25:duration=1", "-i", str(made / "in.wav"),
-                    "-c:v", "mpeg4", "-c:a", "aac", "-b:a", "192k", str(film)], check=True)
-    out = made / "out.mp4"
+    (made / "ch.txt").write_text(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=900\ntitle=one\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=900\nEND=2000\ntitle=two\n")
+    film = _film(made, "film.mov", more=("-timecode", "01:00:00:00"))
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(film), "-i", str(made / "ch.txt"), "-map", "0:v", "-map", "0:a", "-map_chapters", "1", "-c", "copy", str(made / "f.mov")], check=True)
+    out = made / ("out" + ext)
+    run(made / "p.zz", made / "f.mov", out)
+    said = subprocess.run(["ffprobe", "-v", "error", "-show_chapters", "-show_streams", "-show_format", str(out)], check=True, capture_output=True, text=True).stdout
+    assert "01:00:00:00" in said and said.count("[CHAPTER]") == 2
+    v = verify(out, made / "f.mov")
+    assert v["pass"] and not v["notes"], (v["steps"], v["notes"])
+
+
+def _swapped(made, out, name, *args):
+    """`out` made again by ffmpeg with `args`, with a record that fits the new sound."""
+    new = made / (name + out.suffix)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(out), *args, "-map_metadata", "-1", str(new)], check=True)
+    rec = __import__("json").loads(R.read(out)[0])
+    rec["delivered"]["pcm_sha256"] = R.pcm_sha256(new)
+    R.attach(new, rec)
+    return new
+
+
+def test_a_video_with_another_picture_or_cut_sound_is_found(made):
+    from tools.convert import run
+    from tools.verify import verify
+    film, out = _film(made, "film.mp4"), made / "out.mp4"
     run(made / "p.zz", film, out)
-    v = verify(out, film)
-    assert v["pass"] and len(v["steps"]) == 7, v["steps"]
-    bad = _forge(out, lambda r: r["checks"].clear())
-    assert not verify(bad, film)["pass"]
+    other = _film(made, "other.mp4", picture="testsrc2")
+    cases = {
+        "another picture": (["-i", str(other), "-map", "1:v", "-map", "0:a", "-c", "copy"], "picture is the source's"),
+        "a shorter picture": (["-i", str(_film(made, "short.mp4", seconds=1)), "-map", "1:v", "-map", "0:a", "-c", "copy"], "picture is the source's"),
+        "the picture later": (["-itsoffset", "0.3", "-i", str(out), "-map", "1:v", "-map", "0:a", "-c", "copy"], "picture is the source's"),
+        "the sound later": (["-itsoffset", "0.3", "-i", str(out), "-map", "0:v", "-map", "1:a", "-c", "copy"], "picture is the source's"),
+        "the sound cut": (["-map", "0:v", "-map", "0:a", "-c:v", "copy", "-af", "atrim=0:0.4", "-c:a", "aac", "-b:a", "192k"], "re-run gives the same audio"),
+        "a second picture": (["-i", str(other), "-map", "0:v", "-map", "0:a", "-map", "1:v", "-c", "copy"], "one sound track, as recorded"),
+    }
+    same = _swapped(made, out, "same", "-map", "0:v", "-map", "0:a", "-c", "copy")
+    assert verify(same, film)["pass"], verify(same, film)["steps"]                    # the way these files are made changes nothing by itself
+    for n, (args, step) in cases.items():
+        v = verify(_swapped(made, out, "x", *args), film)
+        assert step in [q["step"] for q in v["steps"] if not q["pass"]], (n, v["steps"])
 
 
 def test_a_tag_that_changes_the_level_is_named(made, capsys):

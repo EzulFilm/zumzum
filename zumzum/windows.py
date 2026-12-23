@@ -16,7 +16,7 @@ def measure(specs, tracks, sr, times, labels, cents=0, shift_ms=0.0, lined_up=Tr
     (negative = ours is late), taken away here too; `lined_up=False`: it could not be lined up.
     `floor_dbfs`: a place that stays under this level in both can't be heard next to the rest of the hit.
     `says`: "add" or "reduce" only when the typical difference is 1 dB or more and more than chance (`match.chance`), else
-    "close" or "unsure"; "check" when the separated copy does not show it; "not heard" under `floor_dbfs`; None with too few hits or when not lined up (then there is no difference either).
+    "close" or "unsure"; "check" when the separated copy does not show it; "too soft" under `floor_dbfs`; None with too few hits or when not lined up (then there is no difference either).
     """
     from .match import chance                                              # match draws these places, so not at the top
     rows, moved = [], int(round(-shift_ms * sr / 1000))
@@ -66,7 +66,7 @@ def measure(specs, tracks, sr, times, labels, cents=0, shift_ms=0.0, lined_up=Tr
         stable = len(d) == 1 or (np.sign(d[0]) == np.sign(d[1]) and abs(d[1]) >= abs(d[0]) / 2)
         sure = float(chance(gaps[0][:, None])[0])                              # infinite with too few hits
         heard = max(float(np.median(v)) for v in levels[:2]) >= floor_dbfs
-        says = (None if not lined_up or not np.isfinite(sure) else "not heard" if not heard else "close" if abs(d[0]) < 1 else "unsure" if abs(d[0]) < sure
+        says = (None if not lined_up or not np.isfinite(sure) else "too soft" if not heard else "close" if abs(d[0]) < 1 else "unsure" if abs(d[0]) < sure
                 else "check" if not stable else "reduce" if d[0] > 0 else "add")
         rows.append(dict(name=name, place=place, hz=hz, ms=ms, labels=[labels[k] for k in ids[valid]],
                          levels_dbfs=np.round(levels, 2).tolist(), median_gap_db=d[0] if lined_up else None,

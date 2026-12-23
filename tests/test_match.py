@@ -427,7 +427,7 @@ def test_a_place_that_nobody_hears_gets_no_advice(tmp_path):
         return kick + np.array([n, -n])
     pl = [("Air", "side", (2000, 6000), (5, 60))]
     q = [M.match_sheet(str(tmp_path / "x.png"), hiss(u), hiss(v), SR, t, "x", places=pl)["places"][0] for u, v in ((-120, -106), (-40, -26))]
-    assert [p["says"] for p in q] == ["not heard", "reduce"] and all(abs(p["median_gap_db"] - 14) < 1 for p in q)
+    assert [p["says"] for p in q] == ["too soft", "reduce"] and all(abs(p["median_gap_db"] - 14) < 1 for p in q)
 
 
 def test_a_place_pushed_out_by_the_lining_up_is_blank(tmp_path):

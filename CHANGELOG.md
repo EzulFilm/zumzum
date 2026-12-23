@@ -6,19 +6,25 @@ What changed in Zumzum, newest first. The language version stays 0.1 until its f
 
 - `tools/verify.py` compares every field of the repair record when you give it the source. Before, a check that was left
   out of the record, a changed text or an extra field still read VERIFIED. It now says whether the recorded result is
-  PASS or FAIL (exit code 3 for FAIL), checks the audio of videos too, and answers with one line when a file or a record
-  can't be read. A record can no longer hand its own arguments to ffmpeg.
+  PASS or FAIL (exit code 3 for FAIL), checks the sound and the picture of videos too, and answers with one line when a
+  file or a record can't be read. A file with a second sound track is not verified, because a player may choose that one.
+  A record can no longer hand its own arguments to ffmpeg.
+- `convert.py` keeps the sound of a video in its place. When the sound of the input started later than the picture, it was
+  moved to the start, so it came too early. The end of the picture was also cut when the sound was shorter; now the whole
+  picture is kept. Outputs with one of these faults are no longer verified: make them again. A film with a camera's time
+  code or with chapters no longer stops the program.
 - `convert.py`, `fix.py` and `batch.py` never write over an input, also not under another name of the same file, and
   `batch.py` refuses inputs that would share one output. `fix.py` keeps the whole name of a file such as `talk.v2.wav`.
 - `tools/match.py` draws match sheets from one text file (TOML) that names the recordings, the hits and the places to
-  follow. The whole file is checked first, and every mistake is listed with its place in it. There is an example with
-  invented sounds in `examples/match`.
+  follow. The whole file is checked first, and every mistake is listed with its place in it. All hits of one sheet may
+  last 400 seconds together, so that a sheet fits into the memory of a laptop. There is an example with invented sounds in
+  `examples/match`.
 - Match sheets take less time: narrow bands are computed from fewer samples, and the sheets of one part share their
   maps. The strip of the whole passage can start at bar 1 instead of at the start of the file.
 - Range sheets (`zumzum/ranges.py`) draw a recording over the range of many finished ones that you choose: tone, width, and
   how far loud and quiet parts lie apart. The sheet says how many points of one record usually lie outside the range of
   the others.
-- A named place that is too soft to be heard next to the rest of the hit reads "not heard" and gives no advice. A match
+- A named place that is too soft to be heard next to the rest of the hit reads "too soft" and gives no advice. A match
   sheet names the hits that only one of the two recordings plays, even when half of them are missing.
 - A match sheet compares the two recordings only with each other. The number for the reference against itself, the band
   around each level curve and the milliseconds of single hits are gone, and so is the argument `kinds`.

@@ -114,7 +114,8 @@ def attach(path, rec):
             meta = ["-metadata", f"{TAG}={text}", "-metadata", f"{TAG_SHA}={digest}"]
             if ext in (".m4a", ".mp4", ".mov"):
                 meta += ["-movflags", "use_metadata_tags"]
-        subprocess.run(["ffmpeg", "-v", "error", "-y", *_local(path), "-map", "0", "-c", "copy", *meta, str(out)],
+        # a camera's time code and chapters are data tracks that ffmpeg cannot copy; it writes them again by itself
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *_local(path), "-map", "0", "-map", "-0:d?", "-c", "copy", *meta, str(out)],
                        check=True)
         if ext == ".wav":
             _append_chunk(out, CHUNK, text.encode("utf-8"))
