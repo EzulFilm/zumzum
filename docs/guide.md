@@ -314,6 +314,31 @@ nine of ten recordings at each point. So most recordings have some points outsid
 usual: each of your recordings is compared with the range of all the others. A point outside is a place to listen; it
 doesn't say that something is wrong.
 
+### Wave sheet: do two versions of a hit swing together?
+
+Two kicks can have the same level in every band and still work differently in a mix, because their waves start at other
+moments. The wave sheet compares them hit by hit, one low band at a time:
+
+```python
+from zumzum import waves
+m = waves.measure(reference, ours, sr, times)     # both start at the same moment; times of the hits in seconds
+waves.draw(m, "waves.png", labels=["1.1", "1.3"])
+```
+
+- **Left**, the typical wave of both, as they lie. Above it: in time, early or late by so many ms, or "not alike within
+  ±1.9 ms". That limit is the end of the search: a third of one swing, because further away the next swing fits as well.
+- **Middle**, every hit: 1 is the same wave, 0 unrelated, -1 turned over. Unrelated noise also reaches the shaded zone, so
+  a value inside it says nothing.
+- **Right**, how much louder or softer ours is in short spans after the hit. Look here even when the waves are alike: a tone
+  35 dB under a kick can be missing while the likeness reads 0.998. Grey numbers are not sure, because the hits differ too
+  much among each other or there are fewer than four.
+
+Hits that only one recording plays are named and left out. No sound is moved, and there is no number for a whole recording.
+
+What it does not show: anything above about 650 Hz, where waves of different takes are never alike; the sides, because it
+looks at the middle of the stereo image only, so a sound that jumps between left and right is missed; and the typical wave
+only makes sense when the hits are meant to be the same sound.
+
 ## The examples
 
 ![Before and after spectrograms of every example](img/readme_examples.png)
