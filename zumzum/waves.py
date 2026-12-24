@@ -42,11 +42,13 @@ def _alike(a, b):
     return float(a @ b / e) if e > 0 else np.nan
 
 
-def _floor(ref_db, ours_db):
-    return max(ref_db.max() + FLOOR_DB, ours_db.max() + FLOOR_DB, SILENT_DB)
+def _quiet(ref_db, ours_db, floor_db):
+    """Which spans are too quiet to compare in both recordings."""
+    loud = np.maximum(ref_db, ours_db)
+    return loud < max(loud.max() + floor_db, SILENT_DB)
 
 
-def measure(ref, ours, sr, times, *, bands=BANDS, length_ms=140, max_shift_ms=4.0, spans_ms=SPANS_MS):
+def measure(ref, ours, sr, times, *, bands=BANDS, length_ms=140, max_shift_ms=4.0, spans_ms=SPANS_MS, floor_db=FLOOR_DB):
     """Compare every hit in `times` (seconds) with the same hit in ours. Both start at the same moment.
 
     likeness (hits, bands): of the waves as they lie. shift_ms, best (hits, bands): ours is that much late (+) or early (-)
@@ -54,7 +56,8 @@ def measure(ref, ours, sr, times, *, bands=BANDS, length_ms=140, max_shift_ms=4.
     more). reach_ms (bands): `max_shift_ms`, but at most a third of one swing of the band, because further away the next
     swing fits as well. noise (bands): the likeness that two unrelated noises stay under 95 times in 100. ref_db, ours_db
     (hits, bands, spans): levels in dBFS. missing: the hits that only one recording plays; nothing else is said about them.
-    Where a band is too quiet to compare in both, its likeness is NaN.
+    Where a band is too quiet to compare in both, its likeness is NaN: `floor_db` under the loudest span of all, or more.
+    Lower it to compare soft tails, such as a room; then the noise of the recording counts too.
     Everything compares the two recordings with each other; nothing says how even the hits of one recording are.
     """
     ref, ours = _mono(ref), _mono(ours)
@@ -69,6 +72,8 @@ def measure(ref, ours, sr, times, *, bands=BANDS, length_ms=140, max_shift_ms=4.
     for name, v in (("length_ms", length_ms), ("max_shift_ms", max_shift_ms)):
         if not np.isfinite(v) or v * sr < 2000:
             raise ValueError(f"{name} must be a number of ms, at least two samples long")
+    if not -100 <= floor_db < 0:
+        raise ValueError("floor_db must be a number of dB under the loudest, from -100 up to 0")
     if not len(spans_ms) or any(not 0 <= a < b < np.inf or round(b * sr / 1000) <= round(a * sr / 1000) for a, b in spans_ms):
         raise ValueError("Each span needs a start and a later end in ms after the hit")
     n, size = round(length_ms * sr / 1000), min(len(ref), len(ours))
@@ -97,18 +102,18 @@ def measure(ref, ours, sr, times, *, bands=BANDS, length_ms=140, max_shift_ms=4.
             for s, (p, q) in enumerate(spans_ms):
                 u = slice(k + round(p * sr / 1000), k + round(q * sr / 1000))
                 rdb[i, j, s], odb[i, j, s] = (10 * np.log10(np.mean(z[u] ** 2) + 1e-20) for z in (a, b))
-    floor = _floor(rdb, odb)
+    soft = _quiet(rdb, odb, floor_db)
     peak = np.stack([rdb.max((1, 2)), odb.max((1, 2))])
-    gone = (abs(peak[0] - peak[1]) >= ALONE_DB) & (peak.max(0) > floor)
+    gone = (abs(peak[0] - peak[1]) >= ALONE_DB) & ~soft.all((1, 2))
     missing = [dict(hit=int(i), where="ours" if peak[0, i] > peak[1, i] else "reference") for i in np.flatnonzero(gone)]
-    quiet = np.maximum(rdb, odb).max(2) < floor
+    quiet = soft.all(2)
     for v in (like, best, shift):
         v[gone[:, None] | quiet] = np.nan
     both = ~gone if (~gone).any() else np.ones(H, bool)
     for j, (A, O) in enumerate(waves):
         typical[j] = np.median(A[both], 0), np.median(O[both], 0)
     noise = np.minimum(1.96 / np.sqrt(2 * np.array([hi - lo for lo, hi in bands]) * n / sr), 1)
-    return dict(times_s=times, bands_hz=[tuple(b) for b in bands], spans_ms=[tuple(s) for s in spans_ms], sr=sr,
+    return dict(times_s=times, bands_hz=[tuple(b) for b in bands], spans_ms=[tuple(s) for s in spans_ms], floor_db=floor_db, sr=sr,
                 likeness=like, best=best, shift_ms=shift, reach_ms=reaches, noise=noise, missing=missing, ref_db=rdb, ours_db=odb, typical=typical)
 
 
@@ -118,7 +123,7 @@ def level_gaps(m):
     left out. NaN where both are too quiet to compare."""
     a, b = m["ref_db"], m["ours_db"]
     top = max(a.max(), b.max())
-    D = np.where(np.maximum(a, b) < _floor(a, b), np.nan, np.maximum(b, top - 100) - np.maximum(a, top - 100))
+    D = np.where(_quiet(a, b, m["floor_db"]), np.nan, np.maximum(b, top - 100) - np.maximum(a, top - 100))
     D[[v["hit"] for v in m["missing"]]] = np.nan
     with np.errstate(all="ignore"):
         gap = np.ma.median(np.ma.masked_invalid(D), axis=0).filled(np.nan)
@@ -130,7 +135,8 @@ def time_gap(m, j):
     """(words, sure): what the hits together say about early and late in band `j`, ours against the reference.
 
     "in time" needs three quarters of the hits to be so themselves. Early or late needs three quarters that are alike at some
-    time difference, and a typical one larger than chance makes it (`match.chance`). Fewer than `match.FEW` hits are listed."""
+    time difference, and a typical one larger than chance makes it (`match.chance`); else it is not sure. Fewer than
+    `match.FEW` hits are listed."""
     heard = np.isfinite(m["likeness"][:, j])
     s, used = m["shift_ms"][heard, j], heard.sum()
     alike = s[np.isfinite(s)]
@@ -145,7 +151,7 @@ def time_gap(m, j):
     mid = np.median(alike)
     if len(alike) * 4 >= used * 3 and abs(mid) >= .05 and abs(mid) > match.chance(s[:, None])[0]:
         return "ours " + _ms(mid), True
-    return "no one time difference", True
+    return "not sure", False
 
 
 def _ms(v):
@@ -163,7 +169,11 @@ def draw(m, path=None, title="Do the waves swing together?", names=("reference",
     fig = Figure(figsize=(20, tall), facecolor=sheets.BG)
     top, h = 1 - 2.15 / tall, 2.1 / tall
     fig.text(.03, 1 - .45 / tall, title, fontsize=20, weight="bold", color=fg, va="center", **P)
-    fig.text(.03, 1 - .88 / tall, "Middle of the stereo image. Nothing is moved: early and late are only read off.", fontsize=12, color=dim, va="center")
+    soft = np.delete(_quiet(m["ref_db"], m["ours_db"], m["floor_db"]), [v["hit"] for v in m["missing"]], axis=0)
+    under = (f"{-SILENT_DB:g} dB under full scale" if max(m["ref_db"].max(), m["ours_db"].max()) + m["floor_db"] < SILENT_DB else
+             f"{-m['floor_db']:g} dB under the loudest")
+    left = f"   {soft.sum()} of {soft.size} spans are more than {under} and not compared." if soft.any() else ""
+    fig.text(.03, 1 - .88 / tall, "Middle of the stereo image. Nothing is moved: early and late are only read off." + left, fontsize=12, color=dim, va="center")
     said = [f"Silent in {n} only: " + ", ".join(lb[v["hit"]] for v in m["missing"] if v["where"] == w) for w, n in
             (("reference", names[0]), ("ours", names[1])) if any(v["where"] == w for v in m["missing"])]
     if H - len(m["missing"]) < match.FEW:

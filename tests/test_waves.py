@@ -139,17 +139,17 @@ def moved(ms):
 
 
 @pytest.mark.parametrize("ms, words", [
-    ([3, -3, 3, -3, 3, -3], "no one time difference"),
-    ([3, -3, 0, 3, -3, 0], "no one time difference"),
-    ([2.1, -2.7, .9, -.5, -1.8, 1.4], "no one time difference"),
-    ([8, 8, 8, 1, 1, 1], "no one time difference"),
+    ([3, -3, 3, -3, 3, -3], "not sure"),
+    ([3, -3, 0, 3, -3, 0], "not sure"),
+    ([2.1, -2.7, .9, -.5, -1.8, 1.4], "not sure"),
+    ([8, 8, 8, 1, 1, 1], "not sure"),
     ([8, 8, 8, 8, 1, 1], "not alike within ±4.0 ms"),
     ([0, 0, 0, 0, 0, 3], "in time"),
     ([1.5, 1.5, 1.4, 1.6, 1.5, 1.5], "ours 1.5 ms late"),
     ([-1, -1.2, -.9, -1, -1.1, 3], "ours 1.0 ms early"),
 ])
 def test_early_and_late_are_said_only_when_the_hits_say_so(ms, words):
-    assert W.time_gap(W.measure(track(), moved(ms), SR, TIMES), 0) == (words, True)
+    assert W.time_gap(W.measure(track(), moved(ms), SR, TIMES), 0) == (words, words != "not sure")
 
 
 def test_a_few_hits_are_listed_and_not_sure():
@@ -164,7 +164,9 @@ def test_two_silent_recordings_say_nothing(a, b):
     r = np.random.default_rng(2).standard_normal((2, int(3.3 * SR)))
     m = W.measure(a * r[0], b * r[1], SR, TIMES)
     assert np.isnan(m["likeness"]).all() and np.isnan(W.level_gaps(m)[0]).all() and not m["missing"]
-    assert "too quiet to compare" in [x.get_title("right") for x in W.draw(m).axes]
+    fig = W.draw(m)
+    assert "too quiet to compare" in [x.get_title("right") for x in fig.axes]
+    assert any("120 of 120 spans are more than 90 dB under full scale" in t.get_text() for t in fig.texts)
 
 
 def test_background_noise_far_under_the_hits_gives_no_level():
@@ -174,7 +176,18 @@ def test_background_noise_far_under_the_hits_gives_no_level():
 
 
 @pytest.mark.parametrize("wrong", [dict(length_ms=0), dict(length_ms=-5), dict(length_ms=np.inf), dict(max_shift_ms=-1),
-                                   dict(max_shift_ms=0), dict(max_shift_ms=np.nan), dict(bands=()), dict(spans_ms=((0, np.inf),))])
+                                   dict(max_shift_ms=0), dict(max_shift_ms=np.nan), dict(bands=()), dict(spans_ms=((0, np.inf),)),
+                                   dict(floor_db=3), dict(floor_db=0), dict(floor_db=np.nan), dict(floor_db=-200)])
 def test_wrong_settings_are_named(wrong):
     with pytest.raises(ValueError):
         W.measure(track(), track(), SR, TIMES, **wrong)
+
+
+def test_the_floor_is_a_setting_and_the_sheet_says_what_is_left_out():
+    a, b = track(tone_db=-52), track()
+    m, low = W.measure(a, b, SR, TIMES), W.measure(a, b, SR, TIMES, floor_db=-65)
+    assert np.isnan(W.level_gaps(m)[0][2, 3]) and W.level_gaps(low)[0][2, 3] < -10
+    left = np.isnan(W.level_gaps(m)[0]).sum() * len(TIMES)
+    assert left and any(f"{left} of 120 spans are more than 45 dB under" in t.get_text() for t in W.draw(m).texts)
+    assert any("more than 65 dB under" in t.get_text() for t in W.draw(low).texts)
+    assert not any("not compared" in t.get_text() for t in W.draw(W.measure(a, b, SR, TIMES, bands=((35, 90),))).texts)

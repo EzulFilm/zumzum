@@ -326,14 +326,15 @@ m = waves.measure(reference, ours, sr, times)     # both start at the same momen
 waves.draw(m, "waves.png", labels=["1.1", "1.3"])
 ```
 
-- **Left**, the typical wave of both, as they lie. Above it: in time, early or late by so many ms, "no one time difference"
-  when the hits do not point to one, or "not alike within ±1.9 ms". That limit is the end of the search: a third of one
+- **Left**, the typical wave of both, as they lie. Above it: in time, early or late by so many ms, "not sure" when chance alone
+  could make such a difference, or "not alike within ±1.9 ms". That limit is the end of the search: a third of one
   swing, because further away the next swing fits as well. With fewer than four hits it lists them in grey.
 - **Middle**, every hit: 1 is the same wave, 0 unrelated, -1 turned over. Unrelated noise also reaches the shaded zone, so
   a value inside it says nothing.
 - **Right**, how much louder or softer ours is in short spans after the hit. Look here even when the waves are alike: a tone
   35 dB under a kick can be missing while the likeness reads 0.998. Grey numbers are not sure: chance alone
-  could make such a difference, or there are fewer than four hits.
+  could make such a difference, or there are fewer than four hits. A dash is more than 45 dB under the loudest and not
+  compared; the sheet says how many. For soft tails, such as a room, give `measure` a lower `floor_db`, for example -60.
 
 Hits that only one recording plays are named and left out. No sound is moved, and there is no number for a whole recording.
 
