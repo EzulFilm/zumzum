@@ -78,7 +78,7 @@ pip install -r requirements.txt
 
 On Windows the third line is `python -m venv venv` and the fourth is `venv\Scripts\activate`.
 
-Then run the example above. The first line downloads the recordings, about 18 MB:
+Then run the example above. The first line downloads the recordings, about 19 MB:
 ```
 python tools/fetch_audio.py
 python tools/make_examples.py truck_beep        # writes out/examples/truck_beep/
@@ -90,19 +90,29 @@ You get the sound before and after, what was taken out, and a sheet with the pic
 
 This needs [ffmpeg](https://ffmpeg.org/) on your PATH. It is not included.
 
-Look at your recording first. [examples/look.zz](examples/look.zz) changes nothing and draws a sheet, with seconds along
-the bottom and Hz up the side:
+Measure and look at your recording first. The first line prints its loudness, its noise floor, the quiet spans and the
+loudest moments; give it a second recording and you get both side by side. In the second line
+[examples/look.zz](examples/look.zz) changes nothing and draws a sheet, with seconds along the bottom and Hz up the side:
 ```
+python tools/measure.py talk.mp3
 python tools/convert.py examples/look.zz talk.mp3 same.mp3 --sheet look.png
 ```
 
 Then copy one of the programs in [examples/](examples/), put in the times and pitches you found, and run your copy:
 ```
-python tools/convert.py my_repair.zz talk.mp3 talk_repaired.mp3 --sheet sheet.png
+python tools/convert.py my_repair.zz talk.mp3 talk_repaired.mp3 --sheet sheet.png --removed removed.wav
 ```
+
+Listen to `removed.wav` too. It holds what was taken out, and there should be no words in it.
 
 A mistake in a program is named with its line. The exit code is 0 only when every check passes and a last test finds no
 damage, such as clipping.
+
+The whole recording is held in memory: about 10 MB for each second of stereo sound, so five minutes need 3 GB. Cut longer
+ones into parts.
+
+Do you work with an AI chat that can run commands? Give it the address of this page and say what bothers you in the
+recording. [AGENTS.md](AGENTS.md) tells it how to go on.
 
 To bring a file to a delivery loudness you don't write a program:
 ```
@@ -130,9 +140,8 @@ kick_found: 8 hits, level -0.1 dB, +0 ms
 ```
 
 So your drum is about as loud and on time, and between 200 and 500 Hz it is 12 dB softer. `middle` is what the left and
-right channels share. The sheet doesn't say which
-version is better. Other sheets compare whole mixes, their parts, the groove or the waves of single hits. They are all
-in [the guide](docs/guide.md#comparing-with-a-reference).
+right channels share. The sheet doesn't say which version is better. Other sheets compare whole mixes, their parts, the
+groove or the waves of single hits. They are all in [the guide](docs/guide.md#comparing-with-a-reference).
 
 ## What it doesn't do
 

@@ -1,0 +1,109 @@
+# For an AI that uses Zumzum for somebody
+
+You were asked to clean a recording. Zumzum does the sound work: you write a short program, it runs the program and
+measures the result. You can't hear, so the numbers and pictures are what you have, and the person listens.
+
+## Rules
+
+- Show the commands you run. Ask before you install something on the computer itself, such as ffmpeg, and before you
+  write over a file.
+- Never change the original. Write the result beside it under a new name and keep everything else in one work folder.
+- Don't send the recording anywhere. Nothing here needs that.
+- Say when a check fails, also when you think it is wrong. PASS means that the measured numbers hold, not that it sounds
+  good.
+
+## 1. Install
+
+Python 3.12 or later, and [ffmpeg](https://ffmpeg.org/) on the PATH.
+```
+git clone https://github.com/EzulFilm/zumzum
+cd zumzum
+python3 -m venv venv
+venv/bin/pip install -r requirements.txt
+```
+
+On Windows: `python -m venv venv`, then `venv\Scripts\python -m pip install -r requirements.txt`. Below, `python` is the
+one in `venv`. Without git, download the page as a ZIP file.
+
+## 2. Measure and look
+
+```
+python tools/measure.py talk.m4a
+python tools/convert.py examples/look.zz talk.m4a work/same.wav --sheet work/look.png
+```
+
+Open `work/look.png`. A steady noise is an even veil or straight lines from left to right; a voice is stacked curved lines
+with gaps between the words. `quiet spans` are places where only the noise may be left. Check them in the picture.
+
+Somebody may give you an example of how it should sound: `python tools/measure.py talk.m4a example.mp3` puts the numbers
+side by side. Aim at its loudness, its noise floor and its tone as a whole. Nothing of the example goes into the result.
+
+## 3. Write the program
+
+For a steady noise under a voice, such as a fan, hiss or an air conditioner:
+```
+zumzum 0.1
+name "Fan under a voice"
+
+sel noise = time(t_s: 0.3..2.7)          # only noise, nobody speaks: the program learns it here
+sel pause = time(t_s: 12.3..12.9)        # another pause, only measured
+sel voice = band(f_hz: 200..4000)
+
+node clean = denoise(mode: logmmse, profile: noise, reduce_db: 15)
+layer main = clean
+
+check noise_down = drop(at: pause, min_db: 10)
+check voice_kept = keep(at: voice, tol_db: 2)
+```
+
+Put in your own times. The noise span decides most. A single word inside it is enough, and the program takes the voice for
+noise; half a second without speech is better than three seconds with a breath in them. The other settings matter less:
+10 to 20 for `reduce_db` is the usual range, and a little even noise left over sounds better than a watery voice.
+
+| Fault | Start from |
+|---|---|
+| steady noise | the program above |
+| hum of the mains, 50 or 60 Hz | [examples/hum_voice.zz](examples/hum_voice.zz) |
+| a beep, a whistle, one pitch for a while | [examples/truck_beep.zz](examples/truck_beep.zz) |
+| clicks and crackle | [examples/record_declick.zz](examples/record_declick.zz) |
+
+All operations, selections and checks are in [docs/spec.md](docs/spec.md). You don't need to read the source. Echo, wind,
+other voices, music and traffic can't be taken out with this.
+
+## 4. Run it and read the result
+
+```
+python tools/convert.py work/fan.zz talk.m4a talk_clean.m4a --sheet work/sheet.png --removed work/removed.wav
+```
+
+It prints one line for each check. The exit code is 0 only when all pass and no damage was found.
+
+- `keep` fails: the voice lost too much. Look first whether somebody speaks in the noise span, then lower `reduce_db`.
+- A line ends with a moment, such as `at 5.24 s it is -13.3 dB`: look there in the sheet. In a gap between two words that is
+  the noise going down. In the middle of a word it is damage.
+- `drop` fails: the noise in the pause may be another one than in the noise span. Try a span closer to it.
+- `DAMAGE ... it took programme`: a low cut took more than a steady rumble. It can be the voice, or a rumble that comes and
+  goes. Compare the moments with the words, and tell the person about the line either way.
+
+## 5. Loudness, if they want to publish it
+
+`python tools/fix.py --list` shows the targets, `python tools/fix.py --spec podcast-apple talk_clean.m4a work/out` makes the
+file and checks it after encoding. It uses one gain for everything and doesn't limit peaks. When a few loud moments leave
+too little room, it says how far the file fell short. Then:
+
+1. `python tools/measure.py talk_clean.m4a --over -7` lists those moments. The limit is the true peak you may have (-1) minus
+   the gain you still need.
+2. Turn each one down in a program by what it is over, and one more. Start 0.02 s earlier and end 0.02 s later than the
+   list says: `sel p1 = time(t_s: 8.30..8.46, feather_ms: 15)` and `node down1 = gain(db: -3) at p1`. Moments with the same gain can share one selection: `time(...) or time(...)`. Put
+   `analysis stft(size: 512, overlap: 4)` in the second line, or the turn reaches too far around the moment. Several nodes go
+   one after the other: `layer main = down1 -> down2`.
+3. Run `fix.py` on the result. Two or three rounds are normal.
+
+## 6. Tell the person
+
+- What you took out, by how much, and what the voice lost, in the numbers that were printed.
+- Which check failed, if one did.
+- Where the files are: the result, the sheet, and `removed.wav`. If words can be heard in `removed.wav`, the program took too
+  much.
+- That you can't hear it, and which two or three moments they should listen to.
+- Ask what still bothers them. "Too much fan" means a higher `reduce_db`, "my voice sounds thin" a lower one.

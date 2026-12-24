@@ -186,8 +186,16 @@ def main():
     for p in (a.program, a.input):
         if not Path(p).is_file():
             raise SystemExit(f"{p}: there is no such file")
+    try:
+        Path(a.program).read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        raise SystemExit(f"{a.program}: this is not a program (a .zz file is plain UTF-8 text)") from None
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         raise SystemExit("ffmpeg is needed for this and was not found on your PATH: https://ffmpeg.org/")
+    try:
+        probe(a.input)
+    except subprocess.CalledProcessError:
+        raise SystemExit(f"{a.input}: ffmpeg can't read this as sound") from None
     try:
         r, *_ = run(a.program, a.input, a.output, a.sheet, overwrite=a.overwrite, removed=a.removed)
     except CheckError as e:  # a mistake in the program: say each one with its line, and write nothing
