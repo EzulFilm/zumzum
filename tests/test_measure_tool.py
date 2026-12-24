@@ -58,3 +58,17 @@ def test_the_command_prints_two_side_by_side_and_changes_nothing(tmp_path, monke
         with pytest.raises(SystemExit) as e:
             go(*args)
         assert words in str(e.value.code)
+
+
+def test_digital_silence_is_no_noise_floor_and_one_tone_is_no_hum():
+    x = np.concatenate([sound(), np.zeros((1, 3 * SR))], axis=1)
+    d = measure.measure(x, SR)
+    assert abs(d["noise_floor_dbfs"] - -60) < 1 and d["digital_silence_s"] == pytest.approx(3, abs=.15)
+    assert all(b < 6.2 for _, b in d["quiet_spans_s"]) and "digital silence: " in measure.lines(d, names=["a"])
+    assert "digital silence" not in measure.lines(measure.measure(sound(), SR), names=["a"])
+    t = np.arange(5 * 8000) / 8000
+    tone = .3 * np.sin(2 * np.pi * 440 * t)[None]
+    assert measure.measure(tone, 8000)["hum"] is None
+    noise = np.random.default_rng(2).normal(0, .003, len(t))
+    buzz = (sum(.05 / k * np.sin(2 * np.pi * 50 * k * t) for k in range(1, 8)) + noise)[None]
+    assert measure.measure(buzz, 8000)["hum"]["f0_hz"] == pytest.approx(50, abs=.1)

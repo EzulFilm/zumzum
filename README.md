@@ -112,7 +112,8 @@ The whole recording is held in memory: about 10 MB for each second of stereo sou
 ones into parts.
 
 Do you work with an AI chat that can run commands? Give it the address of this page and say what bothers you in the
-recording. [AGENTS.md](AGENTS.md) tells it how to go on.
+recording. [AGENTS.md](AGENTS.md) tells it how to go on. It runs commands on your computer: read them
+before you say yes. What the AI reads, such as numbers and pictures of your sound, goes to the company that runs it.
 
 To bring a file to a delivery loudness you don't write a program:
 ```

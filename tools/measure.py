@@ -8,7 +8,8 @@
 It only measures. It changes no file, proposes no setting and gives no score. Needs ffmpeg on your PATH, as convert.py.
 
 - loudness in LUFS (ITU-R BS.1770-4) and the true peak in dBTP;
-- the noise floor: the level (RMS) of the quietest tenth of the recording, and how far it lies under the loud parts;
+- the noise floor: the level (RMS) of the quietest tenth of the recording, and how far it lies under the loud parts.
+  Digital silence (under -110 dBFS, as a cut or a gate leaves it) is no noise floor: it is left out and named;
 - quiet spans: the longest stretches near that level. One without speech can be the noise sample of `denoise`, another
   one the pause a `drop` check measures;
 - the tone: the average level per octave of the loud parts (within 15 dB of the loudest tenth), against their whole level.
@@ -26,6 +27,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+from scipy import signal
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -35,9 +37,11 @@ from zumzum import loudness  # noqa: E402
 from zumzum.analysis import OCTAVES, _db, analyze  # noqa: E402
 from zumzum.audio import load  # noqa: E402
 from zumzum.engine import _runs  # noqa: E402
+from zumzum.measure import hum_excess_psd, hum_nperseg  # noqa: E402
 from zumzum.stft import bin_freqs, frame_times, stft  # noqa: E402
 
 SIZE, HOP = 4096, 1024
+SILENCE = 1e-11                     # -110 dBFS
 NORM = SIZE * 0.375 * SIZE / 2      # Hann power sum: a frame then reads as its RMS, a full-scale sine -3 dB
 
 
@@ -75,6 +79,17 @@ def over(x, sr, dbfs):
     return [{"t_s": [round(a * h / sr, 2), round((b + 1) * h / sr, 2)], "dbfs": round(20 * float(np.log10(v)), 1)} for a, b, v in out]
 
 
+def hum_lines(x, sr, f0):
+    """How many of the first ten multiples of f0 stand 6 dB over the sound beside them. Mains hum has several; a single tone
+    that happens to be a multiple (441 Hz is 9 x 49) has one."""
+    f, P = signal.welch(x, sr, nperseg=hum_nperseg(x.shape[1]), axis=-1)
+    P, n = P.sum(axis=0), 0
+    for k in range(1, 11):
+        _, over_it, beside = hum_excess_psd(f, P, k * f0, 1, search=0)
+        n += beside > 0 and over_it > 4 * beside
+    return n
+
+
 def measure(x, sr):
     """Everything this command prints, as a dict. x is (channels, samples)."""
     d = analyze(x, sr)
@@ -83,7 +98,9 @@ def measure(x, sr):
     inside = (times >= 0) & (times <= x.shape[1] / sr)
     P, times = P[:, inside], times[inside]
     frame = P.sum(axis=0)
-    order, tenth = np.argsort(frame), max(1, len(frame) // 10)
+    silent = frame <= SILENCE                                  # every frame, when the whole file is silent
+    some = np.flatnonzero(~silent) if not silent.all() else np.arange(len(frame))
+    order, tenth = some[np.argsort(frame[some])], max(1, len(some) // 10)
     quiet, loud = _db(frame[order[:tenth]].mean()), frame[order[-tenth:]].mean()
     parts = frame >= loud * 10 ** -1.5
     whole = frame[parts].mean()
@@ -92,13 +109,14 @@ def measure(x, sr):
         b = (freqs >= lo) & (freqs < min(2 * lo, sr / 2))
         if b.any():
             tone[f"{lo:g}"] = _round(_db(P[b][:, parts].sum(axis=0).mean() / max(whole, 1e-30)))
-    near = 10 * np.log10(frame + 1e-30) <= quiet + 6
+    near = (10 * np.log10(frame + 1e-30) <= quiet + 6) & ~silent
     spans = sorted(((times[s], times[e]) for s, e in _runs(near) if times[e] - times[s] >= 0.3), key=lambda s: s[0] - s[1])[:5]
     lufs = loudness.integrated(x, sr)
     return {"duration_s": d["duration_s"], "sr": sr, "channels": d["channels"], "lufs": _round(lufs),
-            "true_peak_dbtp": _round(loudness.true_peak(x, sr)), "noise_floor_dbfs": _round(quiet),
-            "floor_under_loud_db": _round(_db(whole) - quiet), "quiet_spans_s": [[_round(a, 2), _round(b, 2)] for a, b in spans],
-            "tone_db": tone, "hum": d["hum"], "clicks": d["clicks"], "steady_pitches": [p for p in d["tonal_events"] if p["t_s"][1] - p["t_s"][0] >= 0.25][:8],
+            "true_peak_dbtp": _round(loudness.true_peak(x, sr)), "noise_floor_dbfs": None if silent.all() else _round(quiet),
+            "floor_under_loud_db": None if silent.all() else _round(_db(whole) - quiet),
+            "digital_silence_s": _round(silent.mean() * x.shape[1] / sr), "quiet_spans_s": [[_round(a, 2), _round(b, 2)] for a, b in spans],
+            "tone_db": tone, "hum": d["hum"] if d["hum"] and hum_lines(x, sr, d["hum"]["f0_hz"]) >= 3 else None, "clicks": d["clicks"], "steady_pitches": [p for p in d["tonal_events"] if p["t_s"][1] - p["t_s"][0] >= 0.25][:8],
             "loudest": peaks(x, sr)}
 
 
@@ -138,6 +156,7 @@ def lines(d, e=None, names=("recording", "example")):
                 "mains hum: " + (f"{hum['f0_hz']} Hz and its multiples, {hum['above_floor_db']} dB over the sound beside them" if hum
                                  else "none found"),
                 f"clicks: {m['clicks']}",
+                *([f"digital silence: {m['digital_silence_s']} s, left out of the noise floor"] if m["digital_silence_s"] else []),
                 "steady single pitches: " + ("; ".join(f"{p['t_s'][0]}..{p['t_s'][1]} s at {p['f_hz']} Hz" for p in m["steady_pitches"])
                                              or "none"),
                 "loudest moments: " + ("; ".join(f"{p['t_s']} s {p['dbfs']} dBFS" for p in m["loudest"]) or "none, it is silent")]

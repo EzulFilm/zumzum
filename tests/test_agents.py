@@ -86,3 +86,19 @@ def test_keep_with_a_noise_judges_the_voice_and_not_the_noise_under_it():
     assert not nothing["pass"] or abs(nothing["value"]) < .01       # noise alone: chance cells or none, never a loss
     with pytest.raises(CheckError, match="no sel named"):
         check("zumzum 0.1\nsel v = band(f_hz: 200..400)\nnode a = gain(db: 0)\nlayer main = a\ncheck k = keep(at: v, noise: no)\n")
+
+
+def test_keep_with_a_noise_says_nothing_to_judge_only_when_it_is_true():
+    from zumzum.checker import check
+    from zumzum.engine import render
+    from zumzum.measure import run_checks
+    _, noisy = talk()
+
+    def result(band, node):
+        prog = check(f"zumzum 0.1\nsel pause = time(t_s: 12.3..12.9)\nsel v = band(f_hz: {band})\nnode a = {node}\nlayer main = a\n"
+                     "check k = keep(at: v, tol_db: 2, noise: pause)\n", duration=len(noisy) / SR, sr=SR)
+        return run_checks(prog, noisy[None], render(prog, noisy[None], SR)[0], SR)[0]
+    same = result("200..8000", "gain(db: 0)")                       # nothing changed: judged, and fine
+    assert same["pass"] and same["value"] == 0 and "nothing" not in same["text"]
+    for r in (result("8500..10500", "gain(db: 0)"), result("0..30", "gain(db: -10)")):      # no voice there, or no octave
+        assert not r["pass"] and r["value"] is None and "nothing to judge" in r["text"]

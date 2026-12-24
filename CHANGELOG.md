@@ -12,10 +12,13 @@ What changed in Zumzum, newest first. The language version stays 0.1 until its f
   parts of what you wanted to keep are in it.
 - The check `keep` takes `noise: <a pause>`. It then judges only the sound that stands 6 dB or more over that noise. Before,
   noise that lay under a voice and went down counted as a loss of the voice, and good results failed. We tried it on
-  six readings mixed with a real fan, where the clean voice is known: 24 results, half of them damaged on purpose. With a
-  limit of 2 dB it was right each time, and without `noise` it called four good ones damaged.
+  readings mixed with real noise, where the clean voice is known, half of the results damaged on purpose, with a limit
+  of 2 dB. On the six readings we set its two numbers with, it was right for 24 of 24, and without `noise` for 20. On
+  six others it was right for 22 of 24. The two it missed had lost 2.1 and 2.3 dB and read 1.8 and 1.9. Without `noise`
+  it was also 22 there, and its two mistakes were good results called damaged.
 - `tools/measure.py` prints the numbers of a recording, or of two side by side: loudness, noise floor, quiet spans, level
-  per octave and the loudest moments. It changes nothing.
+  per octave and the loudest moments. It changes nothing. Digital silence is named and
+  is not taken for the noise floor.
 - [AGENTS.md](AGENTS.md) tells an AI chat how to clean a recording with Zumzum, step by step.
 - `convert.py` names a mistake in a program with its line, a missing file or a missing ffmpeg, in one line
   each.

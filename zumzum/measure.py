@@ -261,7 +261,7 @@ def run_checks(prog, before, outputs, sr):
                         M = over_noise(Pb, M, core(sel_mask(prog.sels[p["noise"]], freqs, times), prog.overlap))
                         judged = (f", judged where it stands {OVER_NOISE_DB:g} dB or more over the noise in {p['noise']} "
                                   f"({100 * M.sum() / cells:.0f} % of it)")
-                    worst, band = 0.0, None
+                    worst, band, counted = 0.0, None, 0
                     eb_all = [(lo, (Pb * M)[(freqs >= lo) & (freqs < 2 * lo)].sum(),
                                (Pa * M)[(freqs >= lo) & (freqs < 2 * lo)].sum())
                               for lo in 31.25 * 2.0 ** np.arange(0, 10)]
@@ -273,6 +273,7 @@ def run_checks(prog, before, outputs, sr):
                             if M[b].sum() < OVER_NOISE_SHARE * whole[b].sum():
                                 continue
                         if top > 0 and eb >= top * 1e-6:
+                            counted += 1
                             dlt = _db(ea) - _db(eb)
                             if abs(dlt) > abs(worst):
                                 worst, band = dlt, lo
@@ -281,7 +282,7 @@ def run_checks(prog, before, outputs, sr):
                               "text": f"{p['at']} changed by {worst:+.2f} dB{where}{judged}, allowed +-{p['tol_db']:g} dB"
                                       + odd_moment(Pb, Pa, M, times, np.abs, max(6, 2 * p["tol_db"]),
                                                    near_db=10.0 if judged else 20.0)})  # soft moments hold few cells then
-                    if judged and band is None and not (M.sum() >= OVER_NOISE_SHARE * cells):
+                    if judged and not counted:
                         r.update({"pass": False, "value": None, "valid": False,
                                   "text": f"nothing in {p['at']} stands {OVER_NOISE_DB:g} dB over the noise in {p['noise']}, so there "
                                           "is nothing to judge"})

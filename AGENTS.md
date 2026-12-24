@@ -70,7 +70,8 @@ less: 10 to 20 for `reduce_db` is the usual range, and a little even noise left 
 `noise: pause` in the last line matters. With it, the check judges only the sound that stands clearly over the noise,
 which is the voice. Without it, noise that lies under the voice and goes down counts as a loss of the voice, and a good
 result fails. The number reads a little low: in our tests with a known clean voice the true loss was up to a half
-larger. The line also says how much of the selection it judged.
+larger. So 1.8 with a limit of 2 can be a loss of more than 2: listen, or try a smaller `reduce_db`. The line also says
+how much of the selection it judged.
 
 Change one thing at a time and keep the last good version. When two settings change together, nobody knows which one
 helped. For a long recording, get the program right on 20 to 30 seconds with a pause in them, then run the whole file.
@@ -95,6 +96,8 @@ Work in `work` and copy only the finished file beside the original.
 
 It prints one line for each check. The exit code is 0 only when all pass and no damage was found.
 
+- PASS is one number for the whole selection. A second of speech can be missing and `keep` still passes. Go through the
+  change picture at the bottom of the sheet from left to right: a dark blue column over words is speech that is gone.
 - `keep` fails: the voice lost too much. Look first whether somebody speaks in the noise span, then lower `reduce_db`.
   In a loud noise some loss can't be avoided; then say how much it is.
 - A line ends with a moment, such as `at 5.24 s it is -13.3 dB`: look there in the sheet. In a gap between two words
@@ -125,7 +128,7 @@ moments leave too little room, it says how far the file fell short. Then:
 - Which check failed, if one did.
 - Where the files are: the result, the sheet, and `removed.wav`. If words can be heard in `removed.wav`, the program
   took too much.
-- Compare before and after at the same loudness. The louder one usually seems better, so if the result is louder, make a
-  copy of the original at that level: `ffmpeg -i talk.m4a -af volume=5dB work/before_same_level.wav`.
+- Compare before and after at the same loudness, because the louder one usually seems better. Turn a copy of the louder
+  one down, never the softer one up: `ffmpeg -i work/talk_clean.m4a -af volume=-5dB work/after_same_level.wav`.
 - That you can't hear it, and which two or three moments they should listen to.
 - Ask what still bothers them. "Too much fan" means a higher `reduce_db`, "my voice sounds thin" a lower one.
