@@ -2,7 +2,7 @@
 
 What changed in Zumzum, newest first. The language version stays 0.1 until its first breaking change.
 
-## Not released yet
+## 2026-12-24
 
 - The checks `keep`, `untouched` and `change` name the moment when a tenth of a second stands out, such as a short hole.
   One number for a long selection hid it. What passes stays the same.

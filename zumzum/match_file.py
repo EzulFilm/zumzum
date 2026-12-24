@@ -139,8 +139,10 @@ def _file(r, base, p, where):
         return r.bad(where, f"{_show(p)}: write the path from the match file on, with / between folders")
     try:
         q = (base / p).resolve()
-        inside, there = q.is_relative_to(base), q.is_file()
+        inside, there, loop = q.is_relative_to(base), q.is_file(), q.is_symlink()
     except (OSError, ValueError, RuntimeError):                           # too long, a zero character, a link to itself
+        loop = True
+    if loop:                                                              # Python 3.13 gives such a link back as it is
         return r.bad(where, f"{_show(p)} cannot be opened")
     if not inside:
         return r.bad(where, f"{_show(p)} leaves the folder of the match file")
