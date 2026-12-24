@@ -1,5 +1,5 @@
 {
-  "about": "Test audio for the examples: public domain or CC0 only, from Wikimedia Commons. Licence and author as stated on each file page (checked 2026-10-28). Audio files are never committed (cache/audio is git-ignored); tools/fetch_audio.py downloads them and checks SHA-256.",
+  "about": "Test audio for the examples: public domain or CC0 only, from Wikimedia Commons. Licence and author as stated on each file page (checked 2026-10-28). Audio files are never committed, except the three short MP3 files in docs/sound (cache/audio is git-ignored); tools/fetch_audio.py downloads them and checks SHA-256.",
   "files": {
     "speech_whitman": {
       "page": "https://commons.wikimedia.org/wiki/File:LibriVox_-_O_Captain!_My_Captain!_-_Annie_Coleman.ogg",

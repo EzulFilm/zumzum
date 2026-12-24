@@ -7,6 +7,9 @@ What changed in Zumzum, newest first. The language version stays 0.1 until its f
 - The README opens with one example you can run: a truck's beep taken down under a reading
   ([examples/truck_beep.zz](examples/truck_beep.zz)), with three short sounds to compare. Tests hold the results it
   quotes against real runs.
+- [examples/look.zz](examples/look.zz) changes nothing and draws the sheet, to find times and pitches before you write
+  a program. `convert.py` names a mistake in a program with its line, a missing file or a missing ffmpeg, in one line
+  each.
 
 ## 2026-12-24
 

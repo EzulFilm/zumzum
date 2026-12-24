@@ -89,14 +89,20 @@ You get the sound before and after, what was taken out, and a sheet with the pic
 ## Your own file
 
 This needs [ffmpeg](https://ffmpeg.org/) on your PATH. It is not included.
+
+Look at your recording first. [examples/look.zz](examples/look.zz) changes nothing and draws a sheet, with seconds along
+the bottom and Hz up the side:
+```
+python tools/convert.py examples/look.zz talk.mp3 same.mp3 --sheet look.png
+```
+
+Then copy one of the programs in [examples/](examples/), put in the times and pitches you found, and run your copy:
 ```
 python tools/convert.py my_repair.zz talk.mp3 talk_repaired.mp3 --sheet sheet.png
 ```
 
-Start from one of the programs in [examples/](examples/) and change its times and pitches, because each one is written
-for its own recording. To find yours, look at the sheet: it draws the sound with seconds along the bottom and Hz up the
-side. An audio editor with a spectrogram view shows the same. The exit code is 0 only when every check passes and a
-last test finds no damage, such as clipping.
+A mistake in a program is named with its line. The exit code is 0 only when every check passes and a last test finds no
+damage, such as clipping.
 
 To bring a file to a delivery loudness you don't write a program:
 ```
@@ -123,7 +129,8 @@ kick_found: 8 hits, level -0.1 dB, +0 ms
   middle, 200-500 Hz, 0 to 200 ms: -12.0 dB
 ```
 
-So your drum is about as loud and on time, and between 200 and 500 Hz it is 12 dB softer. The sheet doesn't say which
+So your drum is about as loud and on time, and between 200 and 500 Hz it is 12 dB softer. `middle` is what the left and
+right channels share. The sheet doesn't say which
 version is better. Other sheets compare whole mixes, their parts, the groove or the waves of single hits. They are all
 in [the guide](docs/guide.md#comparing-with-a-reference).
 

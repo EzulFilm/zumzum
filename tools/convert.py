@@ -15,6 +15,7 @@ Results go to <output>.json; the repair record goes into the output and <output>
 import argparse
 import json
 import math
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,6 +27,7 @@ sys.path.insert(0, str(ROOT))
 from zumzum.audio import check_shape, load, save  # noqa: E402
 from zumzum.checker import check  # noqa: E402
 from zumzum.engine import render  # noqa: E402
+from zumzum.errors import CheckError  # noqa: E402
 from zumzum.measure import damage, run_checks  # noqa: E402
 from zumzum.ops import LIMITS  # noqa: E402
 
@@ -167,7 +169,15 @@ def main():
     ap.add_argument("--sheet")
     ap.add_argument("--overwrite", action="store_true", help="replace an existing output, its .json and sheet")
     a = ap.parse_args()
-    r, *_ = run(a.program, a.input, a.output, a.sheet, overwrite=a.overwrite)
+    for p in (a.program, a.input):
+        if not Path(p).is_file():
+            raise SystemExit(f"{p}: there is no such file")
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        raise SystemExit("ffmpeg is needed for this and was not found on your PATH: https://ffmpeg.org/")
+    try:
+        r, *_ = run(a.program, a.input, a.output, a.sheet, overwrite=a.overwrite)
+    except CheckError as e:  # a mistake in the program: say each one with its line, and write nothing
+        raise SystemExit("\n".join(f"{a.program}, {p}" for p in e.problems)) from None
     for c in r["checks"]:
         print(f"{'PASS' if c['pass'] else 'FAIL'} {c['name']}: {c['text']}")
     for d in r["damage"]:
