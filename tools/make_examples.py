@@ -140,7 +140,7 @@ def main(names):
                 return float((np.abs(X) ** 2 * M).sum())
             clean = x - view["added"]
             extra["added_sound_left_db"] = round(10 * np.log10(boxed(y - clean) / boxed(view["added"])), 2)
-        sheet(d / "sheet.png", x, y, sr, f"{prog.name} - {source}" if len(source) < 90 else prog.name, res,
+        sheet(d / "sheet.png", x, y, sr, f"{prog.name} - {source}" if len(source) < 90 else prog.name,
               f"examples/{name}.zz", fmax=view["fmax"], zoom=view["zoom"])
         result = {"example": name, "program": f"examples/{name}.zz", "source": source, "sr": sr,
                   "checks": [{k: (bool(v) if k == "pass" else float(v) if k == "value" else v)

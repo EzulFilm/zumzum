@@ -79,6 +79,6 @@ def test_sheet_waveform_fits_a_louder_after(tmp_path, monkeypatch):
     b = 0.01 * np.random.default_rng(4).standard_normal(sr)
     figs = []
     monkeypatch.setattr(plt, "close", lambda fig: figs.append(fig))
-    sheets.sheet(tmp_path / "s.png", b, 50 * b, sr, "t", [], "p")
+    sheets.sheet(tmp_path / "s.png", b, 50 * b, sr, "t", "p")
     lo, hi = figs[0].axes[0].get_ylim()
     assert hi >= np.abs(50 * b).max() and lo <= -np.abs(50 * b).max()

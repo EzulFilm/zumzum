@@ -108,7 +108,7 @@ def sheet(summary, path):
               (r.get("record_sha256") or "")[:16], "PASS" if r["pass"] else "FAIL"] for r in rows]
     fig, ax = plt.subplots(figsize=(15, 1.4 + 0.3 * max(1, len(rows))))
     ax.axis("off")
-    fig.suptitle(f"Zumzum batch ({summary['mode']} {summary['value']}): {summary['pass']} / {summary['files']} PASS",
+    fig.suptitle(f"Zumzum batch ({summary['mode']} {Path(summary['value']).name}): {summary['pass']} / {summary['files']} PASS",
                  x=0.01, ha="left", fontsize=12)
     if cells:
         t = ax.table(cellText=cells, colLabels=["input", "output", "note", "record sha256", "verdict"],

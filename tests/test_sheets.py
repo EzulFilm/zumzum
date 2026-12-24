@@ -65,14 +65,49 @@ def test_sheet_writes_png_without_metadata(tmp_path):
     rng = np.random.default_rng(3)
     before = 0.3 * _tone(220, 2.0) + 0.01 * rng.standard_normal(2 * SR)
     after = 0.3 * _tone(220, 2.0)
-    checks = [{"name": "a_$x$", "pass": True, "text": "costs $5 and $6"}]  # dollar signs stay plain text
     p = tmp_path / "s.png"
-    sheets.sheet(p, before, after, SR, "t $x^2$", checks, "p.zz", fmax=8000, zoom=(0.5, 1.5, 0, 1000))
+    sheets.sheet(p, before, after, SR, "costs $5 and $6 $x^2$", "a_$x$.zz", fmax=8000, zoom=(0.5, 1.5, 0, 1000))
     data = p.read_bytes()
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
     # nothing beyond matplotlib's own "Software" entry (no title, program or path in the file)
     assert data.count(b"tEXt") == data.count(b"tEXtSoftware") <= 1
     assert b"iTXt" not in data and b"zTXt" not in data
+
+
+def _words(monkeypatch):
+    """Every text of the figures drawn from now on, collected when they are closed."""
+    from matplotlib.text import Text
+    got, close = [], sheets.plt.close
+    monkeypatch.setattr(sheets.plt, "close", lambda fig: (got.extend(t.get_text() for t in fig.findobj(Text)), close(fig)))
+    return got
+
+
+def test_a_sheet_shows_no_results_and_no_folder(tmp_path, monkeypatch):
+    """results of checks are text, in the terminal and in the .json; a picture that is passed on tells nobody's folders"""
+    import json
+    import shutil
+    import sys
+
+    import pytest
+    if not shutil.which("ffmpeg"):
+        pytest.skip("needs ffmpeg")
+    sys.path.insert(0, str(sheets.Path(__file__).resolve().parents[1]))
+    from tools import convert, fix
+    from zumzum.audio import save
+    folder = tmp_path / "somebody"
+    folder.mkdir()
+    save(folder / "in.wav", np.atleast_2d(_tone(440, 2.0, 0.3)), SR)
+    (folder / "p.zz").write_text("zumzum 0.1\nsel all = time(t_s: 0..2)\nnode g = gain(db: -6)\nlayer main = g\n"
+                                 "check louder_one = drop(at: all, min_db: 3)\ncheck same_one = untouched(at: all)\n")
+    got = _words(monkeypatch)
+    convert.run(folder / "p.zz", folder / "in.wav", folder / "out.wav", folder / "s.png")
+    fix.fix("podcast-apple", folder / "in.wav", folder / "fixed")
+    assert (folder / "s.png").exists() and list((folder / "fixed").glob("*_sheet.png"))
+    assert "program: p.zz" in got
+    for word in ("PASS", "FAIL", "louder_one", "same_one", "somebody", "allowed"):
+        assert not [t for t in got if word in t], word
+    told = json.loads((folder / "out.json").read_text(encoding="utf-8"))
+    assert told["program"] == "p.zz" and [c["pass"] for c in told["checks"]] == [True, False]
 
 
 def test_wave_envelope_keeps_every_sample():
@@ -93,7 +128,7 @@ def test_sheet_rows_share_one_time_axis(tmp_path):
     """the colorbars shrank only the spectrograms: an event at 2.0 s sat above 2.08 s in the panels below"""
     x = _tone(440, 3.0, 0.3)
     for zoom in (None, (0.5, 1.5, 0, 1000)):
-        lay = sheets.sheet(tmp_path / "s.png", x, x, SR, "t", [], "p.zz", zoom=zoom)
+        lay = sheets.sheet(tmp_path / "s.png", x, x, SR, "t", "p.zz", zoom=zoom)
         by_xlim = {}
         for x0, x1, xl in lay:
             by_xlim.setdefault(tuple(round(v, 6) for v in xl), set()).add((x0, x1))

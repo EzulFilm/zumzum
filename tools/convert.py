@@ -165,8 +165,8 @@ def run(program, src, dst, sheet_path=None, title=None, overwrite=False, removed
     digest = record.attach(dst, rec)  # the repair record, inside the file and in <output>.zzr.json
     if sheet_path:
         from zumzum.sheets import sheet
-        sheet(sheet_path, x, y, sr, title or prog.name, res, str(program), fmax=8000)
-    result = {"program": str(program), "input": src.name, "output": dst.name, "sr": sr, "channels": x.shape[0],
+        sheet(sheet_path, x, y, sr, title or prog.name, program, fmax=8000)
+    result = {"program": Path(program).name, "input": src.name, "output": dst.name, "sr": sr, "channels": x.shape[0],
               "checks": checks, "damage": dmg, "info": info, "record_sha256": digest}
     if removed:
         result["removed"] = {"file": Path(removed).name, "turned_down_db": round(down, 2)}

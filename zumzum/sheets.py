@@ -17,6 +17,8 @@ How the spectrograms are made legible (display only, never used by an edit):
 An optional second column zooms into one region on a linear frequency axis.
 """
 
+from pathlib import Path
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -235,8 +237,10 @@ def _show(ax, S, f, t, log, cmap, norm):
     return im
 
 
-def sheet(path, before, after, sr, title, checks, program_name, fmax=8000, zoom=None, range_db=90, gamma=0.7,
+def sheet(path, before, after, sr, title, program_name, fmax=8000, zoom=None, range_db=90, gamma=0.7,
           **_):
+    """Draw one before / after pair. Of the program only the file name is shown, never its folder. The results of the
+    checks are text and stay out of the picture: they are in the terminal and in the .json file."""
     b, a = np.atleast_2d(before), np.atleast_2d(after)
     dur = max(b.shape[1], a.shape[1]) / sr
     ncol = 2 if zoom else 1
@@ -262,7 +266,7 @@ def sheet(path, before, after, sr, title, checks, program_name, fmax=8000, zoom=
     fig = plt.figure(figsize=(17 if zoom else 14, 13), facecolor=BG)
     widths = [3, 2] if zoom else [1]
     gs = fig.add_gridspec(4, ncol, height_ratios=[1, 2.2, 2.2, 2.2], width_ratios=widths, hspace=0.32, wspace=0.16,
-                          left=0.06, right=0.92, top=0.93, bottom=0.07 + 0.017 * len(checks))
+                          left=0.06, right=0.92, top=0.93, bottom=0.06)
     layout = []
     for j, (t0, t1, f0, f1, log) in enumerate(cols):
         f, t, Sb, Sa, Cb, Ca = grids[j]
@@ -312,11 +316,7 @@ def sheet(path, before, after, sr, title, checks, program_name, fmax=8000, zoom=
                 if i == 0:  # the waveform row gives up the same width, so all four rows share one time axis
                     fig.colorbar(im, ax=wave_ax, pad=0.01, fraction=0.03).ax.set_visible(False)
     fig.suptitle(title, color=FG, fontsize=14, x=0.06, y=0.99, ha="left", parse_math=False)
-    fig.text(0.06, 0.957, f"program: {program_name}", color="#9aa0ac", fontsize=10, parse_math=False)
-    lines = [f"{'PASS' if c['pass'] else 'FAIL'}  {c['name']}: {c['text']}" for c in checks]
-    for k, line in enumerate(lines):
-        fig.text(0.06, 0.012 + 0.017 * (len(lines) - 1 - k), line, fontsize=10, family="monospace", parse_math=False,
-                 color="#8fe388" if line.startswith("PASS") else "#ff8a80")
+    fig.text(0.06, 0.957, f"program: {Path(program_name).name}", color="#9aa0ac", fontsize=10, parse_math=False)
     fig.canvas.draw()
     for ax in fig.axes:
         if ax.get_visible() and ax.get_label() != "<colorbar>":

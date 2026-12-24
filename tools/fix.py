@@ -6,7 +6,7 @@
 Writes into out_dir/: <name>.<ext> (encoded as the rule set asks: MP3 for Apple and ACX, 24-bit WAV for broadcast),
 <name>.<ext>.zzr.json (the repair record, also inside the file; check it with tools/verify.py),
 <name>.zz (the program that ran: read it, re-run it), <name>.json (numbers before / after / delivered, every check,
-the damage gate, the verdict per requirement) and <name>_sheet.png (spectrograms before / after and the checks).
+the damage gate, the verdict per requirement) and <name>_sheet.png (spectrograms before / after).
 
 The program is written from the input's own numbers, checked and rendered by the reference engine, its checks and
 the damage gate measured; then the encoded file is decoded and measured again, because an encoder can push a true
@@ -146,10 +146,7 @@ def fix(name, src, out_dir, sheet=True, overwrite=False):
     named(".json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     if sheet:
         from zumzum.sheets import sheet as draw
-        title = f"{src.stem[:60]} -> {name} ({'PASS' if ok else 'FAIL'})" + (
-            f"  needs limiting ({short:.1f} LU short)" if warnings else "")
-        draw(named("_sheet.png"), x, y, sr, title, last["checks"], str(named(".zz").name),
-             fmax=8000)
+        draw(named("_sheet.png"), x, y, sr, f"{src.stem[:60]} -> {name}", named(".zz"), fmax=8000)
     return result
 
 

@@ -62,7 +62,7 @@ def main(names):
         if last is not None:
             save(d / "before.wav", x, sr)
             save(d / "after.wav", last["output"], sr)
-            sheet(d / "sheet.png", x, last["output"], sr, f"{name} - model loop ({driver})", last["checks"],
+            sheet(d / "sheet.png", x, last["output"], sr, f"{name} - model loop ({driver})",
                   f"out/llm/{driver}/{name}/v{last['iter']}.zz", fmax=view["fmax"], zoom=view["zoom"])
         row = {"example": name, "note": NOTES[name], "done": r["done"], "iterations": len(r["versions"]),
                "seconds": round(time.time() - t0, 1),
