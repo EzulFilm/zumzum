@@ -82,7 +82,7 @@ folder gets `before.wav`, `after.wav`, `removed.wav` (what the edit took out), `
 ![The sheet Zumzum writes for the hum example: waveform, spectrograms before and after, a map of what changed](img/readme_sheet.png)
 
 This is the sheet for `hum_voice`. The bright horizontal lines in the top spectrogram are the hum. In the second one
-they are 26 dB lower, and the lowest ones still show faintly, most of all at 60 and 120 Hz. The bottom map shows in blue
+they are together 26 dB lower, and the lowest ones still show faintly, most of all at 60 and 120 Hz. The bottom map shows in blue
 what was removed. The three checks are in the terminal and in `results.json`. The hum check passes in either of two ways:
 the hum fell by the amount asked for (30 dB here), or its lines together are less than a tenth of the sound beside them.
 Here it passed the second way. It adds up all 16 lines, and the voice counts as sound beside them, so a single line can
