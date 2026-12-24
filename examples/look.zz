@@ -2,5 +2,9 @@ zumzum 0.1
 name "Look first"
 about "Changes nothing. Its sheet shows the times and pitches in a recording, to write a program with."
 
+sel all = time(t_s: 0..36000)     # up to ten hours
+
 node same = gain(db: 0)
 layer main = same
+
+check unchanged = untouched(at: all)
