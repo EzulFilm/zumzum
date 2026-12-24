@@ -18,8 +18,8 @@ What changed in Zumzum, newest first. The language version stays 0.1 until its f
   The two it missed had lost 2.1 and 2.3 dB and read 1.8 and 1.9. Without `noise` it was also 22 there, and its two
   mistakes were good results called damaged.
 - `tools/measure.py` prints the numbers of a recording, or of two side by side: loudness, noise floor, quiet spans, level
-  per octave and the loudest moments. It changes nothing. Digital silence is named and
-  is not taken for the noise floor.
+  per octave and the loudest moments. It changes nothing. Digital silence is named and is not
+  taken for the noise floor.
 - [AGENTS.md](AGENTS.md) tells an AI chat how to clean a recording with Zumzum, step by step.
 - `convert.py` names a mistake in a program with its line, a missing file or a missing ffmpeg, in one line
   each.

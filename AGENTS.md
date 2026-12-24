@@ -97,7 +97,8 @@ Work in `work` and copy only the finished file beside the original.
 It prints one line for each check. The exit code is 0 only when all pass and no damage was found.
 
 - PASS is one number for the whole selection. A second of speech can be missing and `keep` still passes. Go through the
-  change picture at the bottom of the sheet from left to right: a dark blue column over words is speech that is gone.
+  change picture at the bottom of the sheet from left to right. Words that were kept are dark there, and noise that
+  went down is an even blue. A bright blue column where the picture "before" shows words is speech that is gone.
 - `keep` fails: the voice lost too much. Look first whether somebody speaks in the noise span, then lower `reduce_db`.
   In a loud noise some loss can't be avoided; then say how much it is.
 - A line ends with a moment, such as `at 5.24 s it is -13.3 dB`: look there in the sheet. In a gap between two words
