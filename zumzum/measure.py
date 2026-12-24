@@ -205,15 +205,18 @@ def filled_regions(Pa, M, times, freqs, context_s):
 
 
 OVER_NOISE_DB = 6.0
+OVER_NOISE_SHARE = 0.03     # six readings filled 6 % or more of every octave; an octave without voice 1.5 %
 
 
 def over_noise(Pb, M, W):
     """The cells of M that stand OVER_NOISE_DB or more over a noise before the edit. The noise is the mean power per bin of the
     cells of W; a bin that W does not hold is left out. A change of these cells is a change of the sound itself: at 6 dB the
-    noise is a fifth of the power, and where the sound is louder still less."""
+    noise is a quarter of the power, and where the sound is louder still less. Single cells of a noise pass 6 dB by chance
+    (about 2 in 100), so each cell is judged by the mean of itself and its neighbours, over that of the noise."""
     n = W.sum(axis=1)
     N = (Pb * W).sum(axis=1) / np.maximum(n, 1)
-    return M * ((n > 0)[:, None] & (Pb > N[:, None] * 10 ** (OVER_NOISE_DB / 10)))
+    near = ndimage.uniform_filter(Pb / np.maximum(N, 1e-30)[:, None], 3, mode="nearest")
+    return M * ((n > 0)[:, None] & (near > 10 ** (OVER_NOISE_DB / 10)))
 
 
 def run_checks(prog, before, outputs, sr):
@@ -254,8 +257,10 @@ def run_checks(prog, before, outputs, sr):
                 else:
                     judged = ""
                     if p["noise"]:
+                        cells, whole = max(M.sum(), 1), M
                         M = over_noise(Pb, M, core(sel_mask(prog.sels[p["noise"]], freqs, times), prog.overlap))
-                        judged = f", judged where it stands {OVER_NOISE_DB:g} dB or more over the noise in {p['noise']}"
+                        judged = (f", judged where it stands {OVER_NOISE_DB:g} dB or more over the noise in {p['noise']} "
+                                  f"({100 * M.sum() / cells:.0f} % of it)")
                     worst, band = 0.0, None
                     eb_all = [(lo, (Pb * M)[(freqs >= lo) & (freqs < 2 * lo)].sum(),
                                (Pa * M)[(freqs >= lo) & (freqs < 2 * lo)].sum())
@@ -263,6 +268,10 @@ def run_checks(prog, before, outputs, sr):
                     eb_all.append((16000.0, (Pb * M)[freqs >= 16000].sum(), (Pa * M)[freqs >= 16000].sum()))
                     top = max(e for _, e, _ in eb_all)
                     for lo, eb, ea in eb_all:
+                        if judged:              # an octave with next to no voice over the noise
+                            b = (freqs >= lo) & ((freqs < 2 * lo) | (lo == 16000))
+                            if M[b].sum() < OVER_NOISE_SHARE * whole[b].sum():
+                                continue
                         if top > 0 and eb >= top * 1e-6:
                             dlt = _db(ea) - _db(eb)
                             if abs(dlt) > abs(worst):
@@ -272,7 +281,7 @@ def run_checks(prog, before, outputs, sr):
                               "text": f"{p['at']} changed by {worst:+.2f} dB{where}{judged}, allowed +-{p['tol_db']:g} dB"
                                       + odd_moment(Pb, Pa, M, times, np.abs, max(6, 2 * p["tol_db"]),
                                                    near_db=10.0 if judged else 20.0)})  # soft moments hold few cells then
-                    if judged and not M.any():
+                    if judged and band is None and not (M.sum() >= OVER_NOISE_SHARE * cells):
                         r.update({"pass": False, "value": None, "valid": False,
                                   "text": f"nothing in {p['at']} stands {OVER_NOISE_DB:g} dB over the noise in {p['noise']}, so there "
                                           "is nothing to judge"})

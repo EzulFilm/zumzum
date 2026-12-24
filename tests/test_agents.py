@@ -79,7 +79,7 @@ def test_keep_with_a_noise_judges_the_voice_and_not_the_noise_under_it():
     loud = clean * few + (noisy - clean) * 2
     good = "denoise(mode: logmmse, profile: fan, reduce_db: 15)"
     plain, fair = result(good, "", loud), result(good, x=loud)
-    assert abs(plain["value"]) > 2 > abs(fair["value"]) and fair["pass"] and "6 dB or more over the noise in pause" in fair["text"]
+    assert abs(plain["value"]) > 2 > abs(fair["value"]) and fair["pass"] and "6 dB or more over the noise in pause (" in fair["text"]
     assert result("gain(db: -3) at voice")["value"] == pytest.approx(-3, abs=.05)      # a loss of the voice itself is seen in full
     assert not result("denoise(mode: logmmse, profile_t_s: 3.3..5.7, reduce_db: 15)")["pass"]
     nothing = result("gain(db: 0)", x=noisy - clean)
