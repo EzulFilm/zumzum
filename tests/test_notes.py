@@ -151,14 +151,6 @@ def test_ringing_out_is_music_not_a_tone():
     assert "tones" in goals("there are beeps around 0:05")
 
 
-def test_hum_text_says_which_way_it_passed():
-    from zumzum.measure import _hum_text
-    assert _hum_text("hum", 31.0, 30, True) == "hum went down 31.0 dB (needed >= 30 dB)"
-    t = _hum_text("hum", 25.1, 30, True)
-    assert "no longer above the neighbouring bins, which passes" in t and "needed" not in t
-    assert "still stands above" in _hum_text("hum", 5.0, 30, False)
-
-
 # ---- rumble and keypad tones in the rules driver
 
 def _goal_names(note):

@@ -27,8 +27,7 @@ def hum_excess(a, sr, f0, harmonics, search=1.0):
     x = np.atleast_2d(a)
     if x.shape[1] < 4096:  # too short to resolve mains hum lines (under 0.1 s): nothing measurable
         return f0, 0.0, 0.0
-    freqs, P = signal.welch(x, sr, nperseg=hum_nperseg(x.shape[1]), axis=-1)
-    return hum_excess_psd(freqs, P.sum(axis=0), f0, harmonics, search)
+    return hum_excess_psd(*hum_psd(x, sr), f0, harmonics, search)
 
 
 def hum_nperseg(n):
@@ -43,7 +42,14 @@ def hum_excess_psd(freqs, P, f0, harmonics, search=1.0):
         cands = np.arange(f0 - search, f0 + search + 1e-9, 0.01)
         scores = [np.interp(c * np.arange(1, harmonics + 1), freqs, P).sum() for c in cands]
         f0 = float(cands[int(np.argmax(scores))])
-    exc = flo = 0.0
+    lines = hum_lines_psd(freqs, P, f0, harmonics)
+    return f0, sum(e for _, e, _ in lines), sum(f for _, _, f in lines)
+
+
+def hum_lines_psd(freqs, P, f0, harmonics):
+    """[(Hz, power over the neighbouring bins, those bins' power)] for f0 and each of its harmonics that fits."""
+    df = freqs[1] - freqs[0]
+    out = []
     for k in range(1, harmonics + 1):
         fk = k * f0
         if fk + 30 + 6 * df > freqs[-1]:
@@ -52,9 +58,15 @@ def hum_excess_psd(freqs, P, f0, harmonics, search=1.0):
         peak = d <= 2 * df
         nb = (d > 3 * df) & (d <= 3 * df + max(20.0, 6 * df))
         floor = np.median(P[nb])
-        exc += max(0.0, P[peak].sum() - floor * peak.sum())
-        flo += floor * peak.sum()
-    return f0, exc, flo
+        out.append((fk, max(0.0, P[peak].sum() - floor * peak.sum()), floor * peak.sum()))
+    return out
+
+
+def hum_psd(a, sr):
+    """(freqs, power) for the hum checks, summed over channels."""
+    x = np.atleast_2d(a)
+    freqs, P = signal.welch(x, sr, nperseg=hum_nperseg(x.shape[1]), axis=-1)
+    return freqs, P.sum(axis=0)
 
 
 def core(M, overlap):
@@ -159,14 +171,28 @@ def noise_floor_dbfs(x, sr, window_ms=500.0):
     return float(_db(ms.min())) if ms.size else None
 
 
-def _hum_text(what, v, min_db, gone):
-    """hum_drop passes in either of two ways; the text says which, so a pass never reads as under its threshold."""
+HUM_LINE_DB = 6.0          # a line of mains hum this far over the sound beside it still stands out
+
+
+def hum_result(what, before_power, psd, f0, harmonics, min_db):
+    """Pass, value and text of a hum check, from the power of the lines before and the power spectrum after. It passes in
+    either of two ways, and the text says which, so a pass never reads as under its threshold: the lines together went
+    down by min_db, or they are gone. Gone is judged line by line too: together, a loud voice beside the high lines can
+    hide a low one that still stands out."""
+    lines = hum_lines_psd(*psd, f0, harmonics)
+    left, beside = sum(e for _, e, _ in lines), sum(f for _, _, f in lines)
+    v = min(120.0, _db(before_power) - _db(left)) if before_power > 0 else 0.0
+    hz, over = max(((fk, _db(e + f) - _db(f)) for fk, e, f in lines if f > 0), key=lambda q: q[1], default=(f0, 0.0))
+    gone = left < 0.1 * beside and over < HUM_LINE_DB
     if v >= min_db:
-        return f"{what} went down {v:.1f} dB (needed >= {min_db:g} dB)"
-    if gone:
-        return (f"{what} is no longer above the neighbouring bins, which passes; it went down {v:.1f} dB "
+        text = f"{what} went down {v:.1f} dB (needed >= {min_db:g} dB)"
+    elif gone:
+        text = (f"{what} is no longer above the neighbouring bins, which passes; it went down {v:.1f} dB "
                 f"(the other way to pass: >= {min_db:g} dB)")
-    return f"{what} went down {v:.1f} dB and still stands above the neighbouring bins (needed >= {min_db:g} dB, or gone)"
+    else:
+        text = (f"{what} went down {v:.1f} dB and still stands above the neighbouring bins, most at {hz:.0f} Hz with "
+                f"{over:.1f} dB (needed >= {min_db:g} dB, or gone)")
+    return {"pass": bool(v >= min_db or gone), "value": round(float(v), 2), "text": text}
 
 
 def filled_regions(Pa, M, times, freqs, context_s):
@@ -292,11 +318,7 @@ def run_checks(prog, before, outputs, sr):
                               f"the 4096 needed to resolve hum lines (needed a {p['min_db']:g} dB drop)"})
         elif kind == "hum_drop":
             f0, eb, _ = hum_excess(before, sr, p["f0_hz"], p["harmonics"])
-            _, ea, fa = hum_excess(after, sr, f0, p["harmonics"], search=0)
-            v = min(120.0, _db(eb) - _db(ea)) if eb > 0 else 0.0
-            gone = ea < 0.1 * fa
-            r.update({"pass": v >= p["min_db"] or gone, "value": round(v, 2), "text": _hum_text(
-                f"hum at {f0:.2f} Hz x{p['harmonics']}", v, p["min_db"], gone)})
+            r.update(hum_result(f"hum at {f0:.2f} Hz x{p['harmonics']}", eb, hum_psd(after, sr), f0, p["harmonics"], p["min_db"]))
         elif kind == "clicks":
             nb = sum(len(detect_clicks(ch, sr, p["sensitivity"])) for ch in np.atleast_2d(before))
             na = sum(len(detect_clicks(ch, sr, p["sensitivity"])) for ch in np.atleast_2d(after))
@@ -391,11 +413,8 @@ def run_checks(prog, before, outputs, sr):
                 f0, eb, fb = hum_excess(before, sr, m, p["harmonics"])
                 cands.append((eb / max(fb, 1e-30), f0, eb))
             _, f0, eb = max(cands)  # the series standing higher above its neighbours in the input
-            _, ea, fa = hum_excess(after, sr, f0, p["harmonics"], search=0)
-            v = min(120.0, _db(eb) - _db(ea)) if eb > 0 else 0.0
-            gone = ea < 0.1 * fa
-            r.update({"pass": v >= p["min_db"] or gone, "value": round(v, 2), "f0_hz": round(f0, 2), "text": _hum_text(
-                f"mains hum (the input's stronger series: {f0:.2f} Hz) x{p['harmonics']}", v, p["min_db"], gone)})
+            r.update(hum_result(f"mains hum (the input's stronger series: {f0:.2f} Hz) x{p['harmonics']}", eb,
+                                hum_psd(after, sr), f0, p["harmonics"], p["min_db"]), f0_hz=round(f0, 2))
         results.append(r)
     return results
 

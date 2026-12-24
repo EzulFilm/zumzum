@@ -23,8 +23,13 @@ What changed in Zumzum, newest first. The language version stays 0.1 until its f
 - The before and after sheets of `convert.py`, `fix.py` and the examples no longer show the results of the checks. They
   are in the terminal and in the `.json` file, as before. Of the program, the sheet and the `.json` file of `convert.py`
   show only the file name, so that a picture you pass on doesn't show your folders.
-- The guide shows the hum example as the program draws it today. Its old picture came from an earlier version of `dehum`
-  and showed no hum left; a faint trace is, most of all at 60 and 120 Hz.
+- The checks `hum_drop` and `mains_hum_drop` say that hum is gone only when no single line stands 6 dB or more over the
+  sound beside it. Before, they judged all lines together, and a voice beside the high lines could hide a low one: in
+  our hum example the line at 60 Hz still stood about 20 dB out, and the check called the hum gone. A program that passed
+  that way can fail now. The text of a failed check names the strongest line.
+- The hum example cuts 4 Hz around each line instead of 3. The hum falls by 44 dB instead of 26, and the cut takes a
+  little more of the voice (15 dB under it instead of 16). The standard width stays 3 Hz. The guide shows the example
+  as the program draws it today; its old picture came from an earlier version of `dehum`.
 - [AGENTS.md](AGENTS.md) tells an AI chat how to clean a recording with Zumzum, step by step.
 - `convert.py` names a mistake in a program with its line, a missing file or a missing ffmpeg, in one line
   each.

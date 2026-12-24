@@ -17,7 +17,7 @@ from scipy import signal
 
 from . import loudness
 from .engine import dehum_lines, op_dehum, refine_f0, sel_mask
-from .measure import BUDGET_DB, BUDGET_MIN_SHARE, DEHUM_BUDGET_DB, LOW_CUT_TOP_HZ, STEADY_S, _db, _hum_text, hum_excess_psd, hum_nperseg
+from .measure import BUDGET_DB, BUDGET_MIN_SHARE, DEHUM_BUDGET_DB, LOW_CUT_TOP_HZ, STEADY_S, _db, hum_excess_psd, hum_nperseg, hum_result
 from .stft import bin_freqs, window
 from .stream import Meter, Unsupported, _chunks, plan
 
@@ -140,18 +140,11 @@ def file_checks(prog, src, dst):
                 f0, eb, fb = _hum(b, m, p["harmonics"], 1.0)
                 cands.append((eb / max(fb, 1e-30), f0, eb))
             _, f0, eb = max(cands)
-            _, ea, fa = _hum(a, f0, p["harmonics"], 0)
-            v = min(120.0, _db(eb) - _db(ea)) if eb > 0 else 0.0
-            gone = ea < 0.1 * fa
-            r.update({"pass": v >= p["min_db"] or gone, "value": round(v, 2), "f0_hz": round(f0, 2), "text": _hum_text(
-                f"mains hum (the input's stronger series: {f0:.2f} Hz) x{p['harmonics']}", v, p["min_db"], gone)})
+            r.update(hum_result(f"mains hum (the input's stronger series: {f0:.2f} Hz) x{p['harmonics']}", eb, a.psd, f0,
+                                p["harmonics"], p["min_db"]), f0_hz=round(f0, 2))
         elif kind == "hum_drop":
             f0, eb, _ = _hum(b, p["f0_hz"], p["harmonics"], 1.0)
-            _, ea, fa = _hum(a, f0, p["harmonics"], 0)
-            v = min(120.0, _db(eb) - _db(ea)) if eb > 0 else 0.0
-            gone = ea < 0.1 * fa
-            r.update({"pass": v >= p["min_db"] or gone, "value": round(v, 2), "text": _hum_text(
-                f"hum at {f0:.2f} Hz x{p['harmonics']}", v, p["min_db"], gone)})
+            r.update(hum_result(f"hum at {f0:.2f} Hz x{p['harmonics']}", eb, a.psd, f0, p["harmonics"], p["min_db"]))
         elif kind == "loudness":
             v = a.lufs
             if v is None:

@@ -154,7 +154,7 @@ CHECKS = {
     "untouched": {"about": "what changed inside the selection is at most max_db relative to what was there",
                   "params": {"at": sel(None, "a sel name"), "max_db": num(-120, 0, -40, "difference / original")}},
     "hum_drop": {"about": "tonal hum at f0 and its harmonics (energy above the neighbouring bins) fell by min_db, or "
-                          "is no longer above the neighbouring bins",
+                          "is no longer above the neighbouring bins, all lines together and each by itself",
                  "params": {"f0_hz": num(20, 400, None, "hum fundamental"),
                             "harmonics": int_(1, 40, 10, "harmonics measured"),
                             "min_db": num(0, 120, None, "required drop")}},

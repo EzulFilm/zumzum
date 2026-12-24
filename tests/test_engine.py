@@ -382,12 +382,33 @@ def test_convert_refuses_an_existing_output_unless_asked(tmp_path):
     assert png.read_bytes() == b"keep" and not (tmp_path / "new.wav").exists()
 
 
+def _psd(lines, beside=lambda f: 1.0):
+    """A power spectrum with a level `beside` and lines at the given Hz, so many times that level."""
+    f = np.arange(0, 2000, 1.0)
+    P = np.array([beside(q) for q in f], dtype=float)
+    for hz, times in lines.items():
+        P[np.argmin(np.abs(f - hz))] += times * 5 * beside(hz)      # a line's power counts over five bins
+    return f, P
+
+
 def test_hum_text_says_which_way_it_passed():
-    from zumzum.measure import _hum_text
-    assert _hum_text("hum", 31.0, 30, True) == "hum went down 31.0 dB (needed >= 30 dB)"
-    t = _hum_text("hum", 25.1, 30, True)
-    assert "no longer above the neighbouring bins, which passes" in t and "needed" not in t
-    assert "still stands above" in _hum_text("hum", 5.0, 30, False)
+    from zumzum.measure import hum_result
+    r = hum_result("hum", 1e6, _psd({60: 100}), 60, 4, 30)
+    assert r["pass"] and r["text"].startswith("hum went down 33.0 dB (needed >= 30 dB)"), r
+    r = hum_result("hum", 100, _psd({60: 0.2}), 60, 4, 30)
+    assert r["pass"] and "no longer above the neighbouring bins, which passes" in r["text"] and "needed" not in r["text"], r
+    r = hum_result("hum", 1000, _psd({120: 9}), 60, 4, 30)
+    assert not r["pass"] and "still stands above the neighbouring bins, most at 120 Hz with 10.0 dB" in r["text"], r
+
+
+def test_a_loud_voice_beside_the_high_lines_does_not_hide_a_low_one():
+    """the lines were judged only together: at 60 Hz the hum stood 20 dB out, and the check said it was gone"""
+    from zumzum.measure import hum_lines_psd, hum_result
+    psd = _psd({60: 100}, beside=lambda f: 1e4 if f > 200 else 1.0)
+    lines = hum_lines_psd(*psd, 60, 16)
+    assert sum(e for _, e, _ in lines) < 0.1 * sum(b for _, _, b in lines)      # together they look gone
+    r = hum_result("hum", 2e5, psd, 60, 16, 30)
+    assert not r["pass"] and "most at 60 Hz with 20.0 dB" in r["text"], r
 
 
 # ---- damage gate: declick on a clipped recording

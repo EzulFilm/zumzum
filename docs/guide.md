@@ -29,7 +29,7 @@ name "Mains hum under a voice"
 sel hum_lines = harmonics(f0_hz: 60, count: 16, width_hz: 50)
 sel voice = band(f_hz: 200..4000) and not hum_lines
 
-node h = dehum(f0_hz: 60, harmonics: 16, depth_db: 50)
+node h = dehum(f0_hz: 60, harmonics: 16, depth_db: 50, width_hz: 4)
 layer main = h
 
 check hum_gone = hum_drop(f0_hz: 60, harmonics: 16, min_db: 30)
@@ -82,11 +82,14 @@ folder gets `before.wav`, `after.wav`, `removed.wav` (what the edit took out), `
 ![The sheet Zumzum writes for the hum example: waveform, spectrograms before and after, a map of what changed](img/readme_sheet.png)
 
 This is the sheet for `hum_voice`. The bright horizontal lines in the top spectrogram are the hum. In the second one
-they are together 26 dB lower, and the lowest ones still show faintly, most of all at 60 and 120 Hz. The bottom map shows in blue
-what was removed. The three checks are in the terminal and in `results.json`. The hum check passes in either of two ways:
-the hum fell by the amount asked for (30 dB here), or its lines together are less than a tenth of the sound beside them.
-Here it passed the second way. It adds up all 16 lines, and the voice counts as sound beside them, so a single line can
-still stand out, as the one at 60 Hz does here. The picture shows that.
+they are together 44 dB lower, and what is left is very faint, most of it at 360 Hz. The bottom map shows in blue what was
+removed. The three checks are in the terminal and in `results.json`. The hum check passes in either of two ways: the hum
+fell by the amount asked for (30 dB here), or it is gone, which means that its lines together are less than a tenth of
+the sound beside them and none of them stands 6 dB or more over its own neighbours.
+
+`width_hz` says how much is cut around each line. The example uses 4 Hz. With the standard 3 Hz this hum falls by
+only 26 dB. A wider cut takes more of the voice where it crosses the lines: here the part it takes lies 15 dB under the
+voice, with 3 Hz it is 16 dB. The check `voice_kept` doesn't see that, because it looks between the lines.
 
 ## Your own file
 
@@ -353,7 +356,7 @@ only makes sense when the hits are meant to be the same sound.
 
 | example | asked for | measured in 0.1 |
 |---|---|---|
-| [hum_voice.zz](../examples/hum_voice.zz) | remove 60 Hz hum, keep the voice | hum down 26 dB, a faint trace is left, most of all at 60 and 120 Hz; voice band within 0.01 dB |
+| [hum_voice.zz](../examples/hum_voice.zz) | remove 60 Hz hum, keep the voice | hum down 44 dB; voice between the hum lines within 0.01 dB |
 | [cylinder_denoise.zz](../examples/cylinder_denoise.zz) | less hiss on the 1888 cylinder, keep the words | hiss in a pause down 21 dB; words within 0.7 dB |
 | [record_declick.zz](../examples/record_declick.zz) | clicks out of a 1917 78 rpm record | 451 clicks before, 70 after (100 allowed); music within 0.01 dB |
 | [phone_heal.zz](../examples/phone_heal.zz) | dial tones and rumble out of a reading | tones down 11.5 dB, rumble down 29 dB; the change elsewhere 66 dB below the sound there (30 dB required) |
