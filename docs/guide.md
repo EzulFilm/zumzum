@@ -97,8 +97,11 @@ python tools/convert.py examples/mp3_record.zz input.mp3 output.mp3 --sheet shee
 The input can be any common audio or video file. The output type follows its extension (`.mp3`, `.m4a`, `.flac`,
 `.wav`); for `.mp4`, `.mov` or `.mkv` the picture is copied and only the sound is replaced. The checks are printed
 and saved to `output.json`. The exit code is 0 only when every check passes and the damage gate is clear, so it
-works in scripts. An existing output, its `.json` or the sheet isn't replaced unless you add `--overwrite`, and the
-input is never written over.
+works in scripts. An existing output, its `.json`, the sheet or the removed sound isn't replaced unless you add
+`--overwrite`, and the input is never written over.
+
+Add `--removed removed.wav` to get what was taken out as a sound of its own: the input minus the output. Listen to it
+alone. After noise reduction it should hold only noise; words in it are words that your result lost.
 
 To try it on the 1920 record that `fetch_audio.py` downloads:
 

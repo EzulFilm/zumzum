@@ -425,3 +425,43 @@ def test_a_few_clipped_clicks_are_not_a_clipped_recording():
     for p in rng.integers(100, len(x) - 100, 30):
         x[p:p + 5] = 0.9  # clicks that hit the ceiling, quiet sound around them
     assert not programme_clipping(x[None, :], SR)[0]
+
+
+def test_convert_writes_what_was_taken_out(tmp_path, monkeypatch, capsys):
+    import shutil
+    import sys
+
+    import soundfile as sf
+
+    from tools import convert
+    if not shutil.which("ffmpeg"):
+        pytest.skip("needs ffmpeg")
+    rng = np.random.default_rng(3)
+    x = np.stack([rng.uniform(-.5, .5, SR), rng.uniform(-.2, .2, SR)])
+    sf.write(tmp_path / "in.wav", x.T, SR, subtype="PCM_16")
+    (tmp_path / "p.zz").write_text("zumzum 0.1\nsel low = band(f_hz: 0..900)\nnode g = gain(db: -20) at low\nlayer main = g\n"
+                                   "check c = drop(at: low, min_db: 10)\n", encoding="utf-8")
+
+    def go(*more, program="p.zz"):
+        monkeypatch.setattr(sys, "argv", ["convert.py", str(tmp_path / program), str(tmp_path / "in.wav"),
+                                          str(tmp_path / "out.wav"), *map(str, more)])
+        with pytest.raises(SystemExit) as e:
+            convert.main()
+        return e.value.code
+    gone = tmp_path / "gone.wav"
+    assert go("--removed", gone) == 0 and "turned down" not in capsys.readouterr().out
+    read = [sf.read(tmp_path / f"{n}.wav")[0] for n in ("in", "out", "gone")]
+    assert read[2].shape == read[0].shape and np.abs(read[0] - read[1] - read[2]).max() < 1e-4 < np.abs(read[2]).max()
+    (tmp_path / "out.wav").unlink()
+    (tmp_path / "out.json").unlink()
+    (tmp_path / "out.wav.zzr.json").unlink()
+    before = gone.read_bytes()
+    assert "gone.wav exists" in go("--removed", gone) and gone.read_bytes() == before and not (tmp_path / "out.wav").exists()
+    assert "different file from the input" in go("--removed", tmp_path / "in.wav", "--overwrite")
+    assert "different file from the other outputs" in go("--removed", tmp_path / "out.wav", "--overwrite")
+    assert "writes sound only" in go("--removed", tmp_path / "gone.mp4")
+    # louder by 24 dB: what was "taken out" is far over full scale, so it is turned down, and the line says so
+    (tmp_path / "loud.zz").write_text("zumzum 0.1\nnode g = gain(db: 24)\nlayer main = g\ncheck c = peak(max_dbfs: 0)\n",
+                                      encoding="utf-8")
+    assert go("--removed", gone, "--overwrite", program="loud.zz") == 1
+    assert "gone.wav is turned down by 17." in capsys.readouterr().out and np.abs(sf.read(gone)[0]).max() > .99

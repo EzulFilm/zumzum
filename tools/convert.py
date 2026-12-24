@@ -1,8 +1,11 @@
 """Run a Zumzum program on a media file: mp3 in, mp3 out (or wav, flac, m4a; a video keeps its picture untouched).
 
-    python tools/convert.py program.zz input.mp3 output.mp3 [--sheet sheet.png] [--overwrite]
+    python tools/convert.py program.zz input.mp3 output.mp3 [--sheet sheet.png] [--removed removed.wav] [--overwrite]
 
-An existing output (its .json or the sheet) is refused unless --overwrite is given; the input is never overwritten.
+--removed writes what the program took out: the input minus the output, sample by sample, as mp3, wav, flac or m4a. Listen
+to it for parts of what you wanted to keep. If it would clip it is turned down, and a line says by how much.
+
+An existing output (its .json, the sheet or the removed sound) is refused unless --overwrite is given; the input is never overwritten.
 ffmpeg (on PATH, not bundled) decodes the sound to 32-bit float WAV at its own rate and channels. Zumzum checks the
 program against that sound's length and rate, renders it, and measures its checks and the damage gate. ffmpeg then
 encodes the output by its extension: .mp3 as MP3 (LAME, 192 kb/s), .m4a as AAC 192 kb/s, .flac as FLAC, .wav as
@@ -121,12 +124,14 @@ def apart(inputs, outputs):
                 raise SystemExit(f"{b}: the output must be a different file from the {'input' if read else 'other outputs'}")
 
 
-def run(program, src, dst, sheet_path=None, title=None, overwrite=False):
+def run(program, src, dst, sheet_path=None, title=None, overwrite=False, removed=None):
     src, dst = Path(src), Path(dst)
     ext = dst.suffix.lower()
     if ext not in AUDIO and ext not in VIDEO:
         raise SystemExit(f"unknown output type {ext} (audio: {', '.join(AUDIO)}; video: {', '.join(VIDEO)})")
-    outputs = (dst, dst.with_suffix(".json"), Path(str(dst) + ".zzr.json"), *((Path(sheet_path),) if sheet_path else ()))
+    if removed and Path(removed).suffix.lower() not in AUDIO:
+        raise SystemExit(f"--removed writes sound only ({', '.join(AUDIO)}), not {Path(removed).suffix or removed}")
+    outputs = (dst, dst.with_suffix(".json"), Path(str(dst) + ".zzr.json"), *(Path(p) for p in (sheet_path, removed) if p))
     apart((src, program), outputs)
     if not overwrite:
         for p in outputs:
@@ -147,6 +152,12 @@ def run(program, src, dst, sheet_path=None, title=None, overwrite=False):
         save(wav_out, y, sr)
         enc = AUDIO.get(ext, VIDEO_SOUND)
         write(wav_out, src, dst, enc, replace=overwrite)
+        down = 0.0
+        if removed:
+            gone = x - y
+            down = max(0.0, 20 * math.log10(max(float(abs(gone).max()), 1e-9)))
+            save(Path(tmp) / "removed.wav", gone * 10 ** (-down / 20), sr)
+            write(Path(tmp) / "removed.wav", src, removed, AUDIO[Path(removed).suffix.lower()], replace=overwrite)
     checks = [{k: (bool(v) if k == "pass" else (None if v is None else float(v)) if k == "value" else v)
                for k, v in r.items()} for r in res]
     from zumzum import record
@@ -157,6 +168,8 @@ def run(program, src, dst, sheet_path=None, title=None, overwrite=False):
         sheet(sheet_path, x, y, sr, title or prog.name, res, str(program), fmax=8000)
     result = {"program": str(program), "input": src.name, "output": dst.name, "sr": sr, "channels": x.shape[0],
               "checks": checks, "damage": dmg, "info": info, "record_sha256": digest}
+    if removed:
+        result["removed"] = {"file": Path(removed).name, "turned_down_db": round(down, 2)}
     dst.with_suffix(".json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result, x, y, sr
 
@@ -167,7 +180,8 @@ def main():
     ap.add_argument("input")
     ap.add_argument("output")
     ap.add_argument("--sheet")
-    ap.add_argument("--overwrite", action="store_true", help="replace an existing output, its .json and sheet")
+    ap.add_argument("--removed", help="also write what was taken out (input minus output) to this sound file")
+    ap.add_argument("--overwrite", action="store_true", help="replace an existing output, its .json, sheet and removed sound")
     a = ap.parse_args()
     for p in (a.program, a.input):
         if not Path(p).is_file():
@@ -175,13 +189,15 @@ def main():
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         raise SystemExit("ffmpeg is needed for this and was not found on your PATH: https://ffmpeg.org/")
     try:
-        r, *_ = run(a.program, a.input, a.output, a.sheet, overwrite=a.overwrite)
+        r, *_ = run(a.program, a.input, a.output, a.sheet, overwrite=a.overwrite, removed=a.removed)
     except CheckError as e:  # a mistake in the program: say each one with its line, and write nothing
         raise SystemExit("\n".join(f"{a.program}, {p}" for p in e.problems)) from None
     for c in r["checks"]:
         print(f"{'PASS' if c['pass'] else 'FAIL'} {c['name']}: {c['text']}")
     for d in r["damage"]:
         print(f"DAMAGE {d}")
+    if r.get("removed", {}).get("turned_down_db"):
+        print(f"{a.removed} is turned down by {r['removed']['turned_down_db']} dB, or it would clip")
     sys.exit(0 if all(c["pass"] for c in r["checks"]) and not r["damage"] else 1)
 
 
