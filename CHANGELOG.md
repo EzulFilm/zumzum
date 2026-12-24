@@ -4,11 +4,13 @@ What changed in Zumzum, newest first. The language version stays 0.1 until its f
 
 ## Not released yet
 
-- Wave sheets (`zumzum/waves.py`) show whether two versions of a hit swing together, hit by hit in four low bands up to
-  650 Hz, and how much louder or softer yours is in short spans after the hit. They only measure; no sound is moved.
+- The README opens with one example you can run: a truck's beep taken down under a reading
+  ([examples/truck_beep.zz](examples/truck_beep.zz)). A test compares the results it quotes with a real run.
 
 ## 2026-12-24
 
+- Wave sheets (`zumzum/waves.py`) show whether two versions of a hit swing together, hit by hit in four low bands up to
+  650 Hz, and how much louder or softer yours is in short spans after the hit. They only measure; no sound is moved.
 - The checks `keep`, `untouched` and `change` name the moment when a tenth of a second stands out, such as a short hole.
   One number for a long selection hid it. What passes stays the same.
 - When a record can't be made again in the same words and another version of the code wrote it, `verify.py` names that

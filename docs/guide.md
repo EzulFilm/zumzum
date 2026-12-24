@@ -69,8 +69,8 @@ You need Python 3.12 or later. Clone this repository and run these from its fold
 python -m venv venv && . venv/bin/activate
 pip install -r requirements.txt
 python -m pytest -q                       # no network, GPU or model needed
-python tools/fetch_audio.py               # seven recordings into cache/audio/, checked by SHA-256
-python tools/make_examples.py             # renders six examples into out/examples/ (a few minutes)
+python tools/fetch_audio.py               # eight recordings into cache/audio/, checked by SHA-256
+python tools/make_examples.py             # renders seven examples into out/examples/ (a few minutes)
 ```
 
 The tests should all pass in a few minutes. `fetch_audio.py` needs a network connection the first time.
@@ -352,11 +352,12 @@ only makes sense when the hits are meant to be the same sound.
 | [cylinder_denoise.zz](../examples/cylinder_denoise.zz) | less hiss on the 1888 cylinder, keep the words | hiss in a pause down 21 dB; words within 0.7 dB |
 | [record_declick.zz](../examples/record_declick.zz) | clicks out of a 1917 78 rpm record | 451 clicks before, 70 after (100 allowed); music within 0.01 dB |
 | [phone_heal.zz](../examples/phone_heal.zz) | dial tones and rumble out of a reading | tones down 11.5 dB, rumble down 29 dB; the change elsewhere 66 dB below the sound there (30 dB required) |
+| [truck_beep.zz](../examples/truck_beep.zz) | a truck's reversing beep down under a reading, nothing else | beep down 25.4 dB; the rest within 0.01 dB |
 | [drums_down.zz](../examples/drums_down.zz) | drums down about 12 dB under a piano | cymbal band down 11.9 dB; piano within 1.5 dB (3 allowed) |
 | [voice_loudness.zz](../examples/voice_loudness.zz) | a quiet voice up to broadcast loudness (-24 LKFS) | -39.2 to -24.5 LUFS, as far as its peaks allow with one gain; true peak -1.0 dBTP |
 | [mp3_record.zz](../examples/mp3_record.zz) | clicks and hiss out of a 1920 record, mp3 in and out | 200 clicks before, 26 after (60 allowed); hiss in the lead-in down 15.6 dB; band within 1.2 dB |
 
-The first six come from `tools/make_examples.py`, the mp3 one from `convert.py` as shown above. There's also
+The first seven come from `tools/make_examples.py`, the mp3 one from `convert.py` as shown above. There's also
 [video_denoise.zz](../examples/video_denoise.zz), written for a 1920s newsreel clip that `fetch_audio.py` doesn't
 download, so it has no result here; use it as a starting point for your own video.
 

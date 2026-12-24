@@ -1,4 +1,4 @@
-"""Build the five examples: input audio (a public-domain / CC0 recording, with a documented, seeded damage added where
+"""Build the examples: input audio (a public-domain / CC0 recording, with a documented, seeded damage added where
 the recording has none), run the example program through the checker and the reference engine, measure its checks
 and the damage gate, and write clips, a before / after / removed spectrogram sheet and results.json per example.
 
@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+from scipy.signal import resample_poly
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -71,6 +72,16 @@ def build(name, files):
         return x, sr, ("LibriVox 'O Captain! My Captain!' (public domain), 0-20 s, mono; added at 9.0 s: touch-tone "
                        "dialling 4.9-8.4 s of Telephone.ogg (public domain), +12 dB"), \
             {"fmax": 4000, "zoom": (8.5, 13, 500, 1700), "added": x - clean}
+    if name == "truck_beep":
+        x, sr = load(files["speech_whitman"], 15.3, 12, mono=True)
+        t, sr2 = load(files["truck"], 0, None, mono=True)
+        t = resample_poly(t[0], sr, sr2)[int(1.85 * sr):int(4.62 * sr)]
+        fade = np.minimum(1, np.minimum(np.arange(len(t)), np.arange(len(t))[::-1]) / (0.03 * sr))
+        i, truck = int(5.3 * sr), np.zeros_like(x)
+        truck[:, i:i + len(t)] = 0.35 * t * fade
+        return x + truck, sr, ("LibriVox 'O Captain! My Captain!' (public domain), 15.3-27.3 s, mono; added at 5.3 s: "
+                               "'Back-up beeper' by Ke4roh (CC0), 1.85-4.62 s, a garbage truck backing up, -9 dB"), \
+            {"fmax": 4000, "zoom": (4.8, 8.6, 900, 1600)}
     if name == "drums_down":
         p, sr = load(files["piano_bach"], 0, 20)
         d, sr2 = load(files["drum_break"], 0, 20)
@@ -85,7 +96,7 @@ def build(name, files):
     raise KeyError(name)
 
 
-NAMES = ["hum_voice", "cylinder_denoise", "record_declick", "phone_heal", "drums_down", "voice_loudness"]
+NAMES = ["hum_voice", "cylinder_denoise", "record_declick", "phone_heal", "truck_beep", "drums_down", "voice_loudness"]
 
 
 def main(names):

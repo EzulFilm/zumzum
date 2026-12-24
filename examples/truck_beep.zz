@@ -1,0 +1,14 @@
+zumzum 0.1
+name "A truck beeps over a reading"
+about "Note: take the beep down, leave everything else alone."
+
+sel moment = time(t_s: 5.28..8.1)                 # while the truck backs up
+sel beep = moment and band(f_hz: 1215..1295)      # and only at the pitch of its beep
+sel rest = not beep
+
+# with "at moment" the beep goes down too, and the words go with it: rest_kept then fails and says when
+node quiet = gain(db: -30) at beep
+layer main = quiet
+
+check beep_down = drop(at: beep, min_db: 20)
+check rest_kept = keep(at: rest, tol_db: 1)

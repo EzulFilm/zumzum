@@ -49,6 +49,13 @@
       "licence": "Public domain (acoustic 78 rpm record, recorded 1920-08-23; US public domain as a pre-1923 recording)",
       "author": "Paul Whiteman and his orchestra",
       "sha256": "fd902da174637dd31dff7b6d8534d736d8c09b7d1492c5e5242a1a20a5303e81"
+    },
+    "truck": {
+      "page": "https://commons.wikimedia.org/wiki/File:Back-up_beeper.ogg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/f/fc/Back-up_beeper.ogg",
+      "licence": "CC0 1.0",
+      "author": "Ke4roh",
+      "sha256": "bf6ce8188d3be2998cfcac8dd7649c4186c6f3b7ff15a0d3604358c3483f0683"
     }
   }
 }

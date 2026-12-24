@@ -1,5 +1,5 @@
-"""README figures: docs/img/readme_program.png (a program beside its before / after) and docs/img/readme_examples.png
-(every example, before | after). Run tools/make_examples.py (and the mp3 example, see README) first.
+"""README figures: docs/img/readme_beep_*.png (the example the README opens with), docs/img/readme_program.png (a
+program beside its before / after) and docs/img/readme_examples.png (every example, before | after). Run tools/make_examples.py (and the mp3 example, see README) first.
 
     python tools/make_readme_figures.py
 """
@@ -14,9 +14,11 @@ sys.path.insert(0, str(ROOT))
 import matplotlib  # noqa: E402
 
 matplotlib.use("Agg")
+import matplotlib.colors  # noqa: E402
 import matplotlib.patches  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
+from scipy import signal  # noqa: E402
 
 from zumzum.audio import load  # noqa: E402
 from zumzum.sheets import BG, FG, pretty_panel, pretty_spec  # noqa: E402
@@ -29,6 +31,7 @@ EXAMPLES = [  # folder, before, after, title, program
     ("record_declick", "before.wav", "after.wav", "1917 78 rpm record: clicks out", "record_declick.zz"),
     ("phone_heal", "before.wav", "after.wav", "Phone dialling over a reading: tones and rumble healed",
      "phone_heal.zz"),
+    ("truck_beep", "before.wav", "after.wav", "A truck beeps over a reading: the beep down", "truck_beep.zz"),
     ("drums_down", "before.wav", "after.wav", "Drums 12 dB down under a piano", "drums_down.zz"),
     ("mp3_record", "before.mp3", "after.mp3", "1920 acoustic record, mp3 in, mp3 out: clicks and hiss",
      "mp3_record.zz"),
@@ -136,6 +139,45 @@ def program_figure():
     plt.close(fig)
 
 
+def beep_tries(x, sr):
+    """[(name, the lines the checks print, the sound)]: the truck example as it was, the first try (the whole moment turned
+    down) and the program in examples/. Used for the pictures and for the test that README.md quotes the real lines."""
+    from zumzum.checker import check
+    from zumzum.engine import render
+    from zumzum.measure import run_checks
+    src = (ROOT / "examples" / "truck_beep.zz").read_text(encoding="utf-8")
+    first = src.replace(" at beep\n", " at moment\n")
+    assert first != src
+    out = [("before", [], x)]
+    for name, text in (("first", first), ("second", src)):
+        prog = check(text, duration=x.shape[1] / sr, sr=sr)
+        y, _ = render(prog, x, sr)
+        out.append((name, [f"{'PASS' if q['pass'] else 'FAIL'} {q['name']}: {q['text']}" for q in run_checks(prog, x, y, sr)], y[prog.output]))
+    return out
+
+
+def beep_figure():
+    """Three strips, readme_beep_before / _first / _second.png: time to the right, pitch up to 3000 Hz, darker is louder. What
+    the program calls "beep" is drawn in red. The captions stand in README.md, where they stay readable on a phone."""
+    x, sr = load(OUT / "truck_beep" / "before.wav")
+    red = matplotlib.colors.LinearSegmentedColormap.from_list("red", ["white", "#ef6a6a", "#c1121f"])
+    top = None
+    for name, lines, y in beep_tries(x, sr):
+        print(name, *lines, sep="\n   ")
+        f, t, X = signal.stft(y[0], sr, nperseg=2048, noverlap=1792)
+        L, low = 20 * np.log10(np.abs(X) + 1e-9), f < 3000
+        beep, when = (f >= 1210) & (f <= 1300), (t >= 5.28) & (t <= 8.1)
+        top = L.max() if top is None else top
+        fig = plt.figure(figsize=(16, 2.6), facecolor="white")
+        ax = fig.add_axes([0, 0, 1, 1])
+        ax.pcolormesh(t, f[low], L[low], cmap="gray_r", vmin=top - 62, vmax=top - 8, shading="gouraud")
+        ax.pcolormesh(t[when], f[beep], L[np.ix_(beep, when)], cmap=red, vmin=top - 62, vmax=top - 8, shading="gouraud")
+        ax.set_xlim(0, x.shape[1] / sr)
+        ax.axis("off")
+        fig.savefig(IMG / f"readme_beep_{name}.png", dpi=100, facecolor="white")
+        plt.close(fig)
+
+
 def examples_figure():
     rows = [e for e in EXAMPLES if (OUT / e[0] / e[1]).exists()]
     fig, axes = plt.subplots(len(rows), 2, figsize=(16, 2.7 * len(rows) + 0.8), facecolor=BG, squeeze=False)
@@ -159,6 +201,7 @@ def examples_figure():
 
 if __name__ == "__main__":
     IMG.mkdir(parents=True, exist_ok=True)
+    beep_figure()
     program_figure()
     examples_figure()
-    print("wrote", IMG / "readme_program.png", IMG / "readme_examples.png")
+    print("wrote", IMG / "readme_beep_*.png", IMG / "readme_program.png", IMG / "readme_examples.png")
