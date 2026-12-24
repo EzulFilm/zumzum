@@ -24,7 +24,7 @@ What changed in Zumzum, newest first. The language version stays 0.1 until its f
   are in the terminal and in the `.json` file, as before. Of the program, the sheet and the `.json` file of `convert.py`
   show only the file name, so that a picture you pass on doesn't show your folders.
 - The guide shows the hum example as the program draws it today. Its old picture came from an earlier version of `dehum`
-  and showed no hum left; a faint trace at 60 and 120 Hz is.
+  and showed no hum left; a faint trace is, most of all at 60 and 120 Hz.
 - [AGENTS.md](AGENTS.md) tells an AI chat how to clean a recording with Zumzum, step by step.
 - `convert.py` names a mistake in a program with its line, a missing file or a missing ffmpeg, in one line
   each.
