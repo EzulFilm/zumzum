@@ -226,6 +226,7 @@ change the sound, and their numbers are not a judgement of how it sounds.
 | How do the parts share the space? | `production.production_sheet`, `production.stems_sheet` | separated parts |
 | Does the rhythm breathe the same way? Is a bar a loop? | `groove.groove_sheet` | the mix and its tempo; the lead and the rest are optional |
 | What should change in one instrument? | `tools/match.py`, `match.match_sheet` | the same part from both, and the times of its hits |
+| Do two versions of a hit swing together? | `waves.measure`, `waves.draw` | the same part from both, and the times of its hits |
 
 Zumzum does not separate parts itself. A separation program changes the sound a little, so when the reference is a
 separated part, put your own mix through the same program and pass the result as `check`: differences that the

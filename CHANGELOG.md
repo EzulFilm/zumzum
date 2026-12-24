@@ -2,6 +2,11 @@
 
 What changed in Zumzum, newest first. The language version stays 0.1 until its first breaking change.
 
+## Not released yet
+
+- Wave sheets (`zumzum/waves.py`) show whether two versions of a hit swing together, hit by hit in four low bands up to
+  650 Hz, and how much louder or softer yours is in short spans after the hit. They only measure; no sound is moved.
+
 ## 2026-12-24
 
 - The checks `keep`, `untouched` and `change` name the moment when a tenth of a second stands out, such as a short hole.
