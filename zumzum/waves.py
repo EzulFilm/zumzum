@@ -9,8 +9,8 @@ tone 35 dB under the kick can be missing while the likeness reads 0.998. So this
 - likeness   of the two waves as they lie, for every hit and band: 1 the same, 0 unrelated, -1 turned over. Two unrelated
              noises also reach some likeness in so short a time: that zone is shaded
 - early/late the time difference at which that band would be most alike. A number only: no sound is moved
-- levels     ours minus the reference in short spans after the hit, so that a missing tail or tone shows. In grey when the
-             hits differ too much among each other to be sure
+- levels     ours minus the reference in short spans after the hit, so that a missing tail or tone shows. Grey numbers are
+             not sure: chance alone could make such a difference, or there are fewer than four hits
 
 There is no number for whole recordings, and none for a hit over all bands.
 """

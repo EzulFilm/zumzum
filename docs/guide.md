@@ -331,8 +331,8 @@ waves.draw(m, "waves.png", labels=["1.1", "1.3"])
 - **Middle**, every hit: 1 is the same wave, 0 unrelated, -1 turned over. Unrelated noise also reaches the shaded zone, so
   a value inside it says nothing.
 - **Right**, how much louder or softer ours is in short spans after the hit. Look here even when the waves are alike: a tone
-  35 dB under a kick can be missing while the likeness reads 0.998. Grey numbers are not sure, because the hits differ too
-  much among each other or there are fewer than four.
+  35 dB under a kick can be missing while the likeness reads 0.998. Grey numbers are not sure: chance alone
+  could make such a difference, or there are fewer than four hits.
 
 Hits that only one recording plays are named and left out. No sound is moved, and there is no number for a whole recording.
 
