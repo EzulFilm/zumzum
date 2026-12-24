@@ -84,7 +84,8 @@ python tools/fetch_audio.py
 python tools/make_examples.py truck_beep        # writes out/examples/truck_beep/
 ```
 
-You get the sound before and after, what was taken out, and a sheet with the pictures and the checks.
+You get the sound before and after, what was taken out, and a sheet with the pictures. The results of the checks are
+printed, and they are in `results.json`.
 
 ## Your own file
 
