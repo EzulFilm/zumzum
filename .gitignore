@@ -6,6 +6,7 @@ __pycache__/
 *.flac
 *.ogg
 *.mp3
+!docs/sound/*.mp3
 *.opus
 *.gguf
 plugins-venv/

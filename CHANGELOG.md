@@ -5,7 +5,8 @@ What changed in Zumzum, newest first. The language version stays 0.1 until its f
 ## Not released yet
 
 - The README opens with one example you can run: a truck's beep taken down under a reading
-  ([examples/truck_beep.zz](examples/truck_beep.zz)). A test compares the results it quotes with a real run.
+  ([examples/truck_beep.zz](examples/truck_beep.zz)), with three short sounds to compare. Tests hold the results it
+  quotes against real runs.
 
 ## 2026-12-24
 

@@ -5,7 +5,9 @@ program beside its before / after) and docs/img/readme_examples.png (every examp
 """
 
 import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,11 +22,12 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from scipy import signal  # noqa: E402
 
-from zumzum.audio import load  # noqa: E402
+from zumzum.audio import load, save  # noqa: E402
 from zumzum.sheets import BG, FG, pretty_panel, pretty_spec  # noqa: E402
 
 OUT = ROOT / "out" / "examples"
 IMG = ROOT / "docs" / "img"
+SOUND = ROOT / "docs" / "sound"
 EXAMPLES = [  # folder, before, after, title, program
     ("cylinder_denoise", "before.wav", "after.wav", "1888 wax cylinder: less hiss, keep the words", "cylinder_denoise.zz"),
     ("hum_voice", "before.wav", "after.wav", "60 Hz hum under a voice", "hum_voice.zz"),
@@ -158,7 +161,8 @@ def beep_tries(x, sr):
 
 def beep_figure():
     """Three strips, readme_beep_before / _first / _second.png: time to the right, pitch up to 3000 Hz, darker is louder. What
-    the program calls "beep" is drawn in red. The captions stand in README.md, where they stay readable on a phone."""
+    the program calls "beep" is drawn in red. The captions stand in README.md, where they stay readable on a phone. Needs ffmpeg for the same
+    three sounds in docs/sound/."""
     x, sr = load(OUT / "truck_beep" / "before.wav")
     red = matplotlib.colors.LinearSegmentedColormap.from_list("red", ["white", "#ef6a6a", "#c1121f"])
     top = None
@@ -176,6 +180,11 @@ def beep_figure():
         ax.axis("off")
         fig.savefig(IMG / f"readme_beep_{name}.png", dpi=100, facecolor="white")
         plt.close(fig)
+        SOUND.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory() as d:
+            save(Path(d) / "x.wav", y, sr)
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(Path(d) / "x.wav"), "-map_metadata", "-1", "-fflags", "+bitexact",
+                            "-b:a", "128k", str(SOUND / f"truck_beep_{name}.mp3")], check=True, stdin=subprocess.DEVNULL)
 
 
 def examples_figure():

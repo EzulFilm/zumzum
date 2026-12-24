@@ -11,5 +11,7 @@ Zumzum uses, without bundling them:
 - matplotlib (PSF-based Matplotlib licence), for review sheets;
 - pytest (MIT), for the tests.
 
-The example audio is not part of this repository. tools/fetch_audio.py downloads public domain and CC0 recordings
-from Wikimedia Commons, each checked by SHA-256; examples/sources.json lists each source, author and licence.
+docs/sound/ holds twelve seconds made from two recordings: "O Captain! My Captain!" read by Annie Coleman (LibriVox,
+public domain) and "Back-up beeper" by Ke4roh (CC0). No other audio is part of this repository. tools/fetch_audio.py
+downloads public domain and CC0 recordings from Wikimedia Commons, each checked by SHA-256; examples/sources.json
+lists each source, author and licence.
