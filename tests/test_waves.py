@@ -126,3 +126,55 @@ def test_dollar_signs_and_empty_spans(tmp_path):
     for bad in (((20, 20),), ((30, 20),), ((-5, 5),), ()):
         with pytest.raises(ValueError):
             W.measure(track(), track(), SR, TIMES, spans_ms=bad)
+
+
+def moved(ms):
+    """A track whose hits come late by `ms`, one number for each."""
+    x, u0 = np.zeros(int(3.3 * SR)), np.arange(int(3.3 * SR)) / SR
+    for t0, d in zip(TIMES, ms):
+        u = u0 - t0 - d / 1000
+        on = (u > 0) & (u < .3)
+        x[on] += .5 * np.sin(2 * np.pi * 60 * u[on]) * np.exp(-u[on] / .08)
+    return x
+
+
+@pytest.mark.parametrize("ms, words", [
+    ([3, -3, 3, -3, 3, -3], "no one time difference"),
+    ([3, -3, 0, 3, -3, 0], "no one time difference"),
+    ([2.1, -2.7, .9, -.5, -1.8, 1.4], "no one time difference"),
+    ([8, 8, 8, 1, 1, 1], "no one time difference"),
+    ([8, 8, 8, 8, 1, 1], "not alike within ±4.0 ms"),
+    ([0, 0, 0, 0, 0, 3], "in time"),
+    ([1.5, 1.5, 1.4, 1.6, 1.5, 1.5], "ours 1.5 ms late"),
+    ([-1, -1.2, -.9, -1, -1.1, 3], "ours 1.0 ms early"),
+])
+def test_early_and_late_are_said_only_when_the_hits_say_so(ms, words):
+    assert W.time_gap(W.measure(track(), moved(ms), SR, TIMES), 0) == (words, True)
+
+
+def test_a_few_hits_are_listed_and_not_sure():
+    m = W.measure(track(), moved([1.5, -2, 9, 0, 0, 0]), SR, TIMES[:3])
+    assert W.time_gap(m, 0) == ("1.5 ms late, 2.0 ms early, not alike", False)
+    assert W.time_gap(W.measure(track(), track(1.5), SR, TIMES[:1]), 0) == ("1.5 ms late", False)
+    W.draw(m)
+
+
+@pytest.mark.parametrize("a, b", [(0, 0), (1e-10, 1e-9), (0, 1e-6)])
+def test_two_silent_recordings_say_nothing(a, b):
+    r = np.random.default_rng(2).standard_normal((2, int(3.3 * SR)))
+    m = W.measure(a * r[0], b * r[1], SR, TIMES)
+    assert np.isnan(m["likeness"]).all() and np.isnan(W.level_gaps(m)[0]).all() and not m["missing"]
+    assert "too quiet to compare" in [x.get_title("right") for x in W.draw(m).axes]
+
+
+def test_background_noise_far_under_the_hits_gives_no_level():
+    r = np.random.default_rng(4).standard_normal((2, int(3.3 * SR)))
+    m = W.measure(track() + 1e-3 * r[0], track() + 6e-3 * r[1], SR, TIMES)
+    assert np.isnan(W.level_gaps(m)[0][3, 1:]).all()                      # the knock of the kick itself is in the first
+
+
+@pytest.mark.parametrize("wrong", [dict(length_ms=0), dict(length_ms=-5), dict(length_ms=np.inf), dict(max_shift_ms=-1),
+                                   dict(max_shift_ms=0), dict(max_shift_ms=np.nan), dict(bands=()), dict(spans_ms=((0, np.inf),))])
+def test_wrong_settings_are_named(wrong):
+    with pytest.raises(ValueError):
+        W.measure(track(), track(), SR, TIMES, **wrong)

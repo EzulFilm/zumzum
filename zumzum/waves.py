@@ -8,7 +8,8 @@ tone 35 dB under the kick can be missing while the likeness reads 0.998. So this
 
 - likeness   of the two waves as they lie, for every hit and band: 1 the same, 0 unrelated, -1 turned over. Two unrelated
              noises also reach some likeness in so short a time: that zone is shaded
-- early/late the time difference at which that band would be most alike. A number only: no sound is moved
+- early/late the time difference at which that band would be most alike, when the hits together say so. A number only: no
+             sound is moved
 - levels     ours minus the reference in short spans after the hit, so that a missing tail or tone shows. Grey numbers are
              not sure: chance alone could make such a difference, or there are fewer than four hits
 
@@ -22,7 +23,8 @@ from . import match, sheets
 
 BANDS = ((35, 90), (90, 180), (180, 350), (350, 650))
 SPANS_MS = ((0, 20), (20, 45), (45, 70), (70, 100), (100, 140))
-FLOOR_DB = -60.0  # under the loudest span of all: too quiet to compare
+FLOOR_DB = -45.0  # under the loudest span of all: too quiet to compare, as in the match sheet
+SILENT_DB = -90.0 # dBFS: nothing under this is compared, however quiet the rest is
 ALONE_DB = 30.0   # a hit that is this much softer in one recording than in the other is missing there
 
 
@@ -40,6 +42,10 @@ def _alike(a, b):
     return float(a @ b / e) if e > 0 else np.nan
 
 
+def _floor(ref_db, ours_db):
+    return max(ref_db.max() + FLOOR_DB, ours_db.max() + FLOOR_DB, SILENT_DB)
+
+
 def measure(ref, ours, sr, times, *, bands=BANDS, length_ms=140, max_shift_ms=4.0, spans_ms=SPANS_MS):
     """Compare every hit in `times` (seconds) with the same hit in ours. Both start at the same moment.
 
@@ -55,10 +61,15 @@ def measure(ref, ours, sr, times, *, bands=BANDS, length_ms=140, max_shift_ms=4.
     times = np.atleast_1d(np.asarray(times, float))
     if times.ndim != 1 or not len(times) or not np.isfinite(times).all():
         raise ValueError("Give the hits as a list of seconds")
+    if not len(bands):
+        raise ValueError("Give at least one band")
     for lo, hi in bands:
         if not 0 < lo < hi < sr / 2:
             raise ValueError(f"band {lo} to {hi} Hz does not fit between 0 and half the sample rate")
-    if not spans_ms or any(not 0 <= a < b or round(b * sr / 1000) <= round(a * sr / 1000) for a, b in spans_ms):
+    for name, v in (("length_ms", length_ms), ("max_shift_ms", max_shift_ms)):
+        if not np.isfinite(v) or v * sr < 2000:
+            raise ValueError(f"{name} must be a number of ms, at least two samples long")
+    if not len(spans_ms) or any(not 0 <= a < b < np.inf or round(b * sr / 1000) <= round(a * sr / 1000) for a, b in spans_ms):
         raise ValueError("Each span needs a start and a later end in ms after the hit")
     n, size = round(length_ms * sr / 1000), min(len(ref), len(ours))
     start = np.rint(times * sr).astype(int)
@@ -86,11 +97,11 @@ def measure(ref, ours, sr, times, *, bands=BANDS, length_ms=140, max_shift_ms=4.
             for s, (p, q) in enumerate(spans_ms):
                 u = slice(k + round(p * sr / 1000), k + round(q * sr / 1000))
                 rdb[i, j, s], odb[i, j, s] = (10 * np.log10(np.mean(z[u] ** 2) + 1e-20) for z in (a, b))
-    top = max(rdb.max(), odb.max())
+    floor = _floor(rdb, odb)
     peak = np.stack([rdb.max((1, 2)), odb.max((1, 2))])
-    gone = (abs(peak[0] - peak[1]) >= ALONE_DB) & (peak.max(0) > top + FLOOR_DB)
+    gone = (abs(peak[0] - peak[1]) >= ALONE_DB) & (peak.max(0) > floor)
     missing = [dict(hit=int(i), where="ours" if peak[0, i] > peak[1, i] else "reference") for i in np.flatnonzero(gone)]
-    quiet = np.maximum(rdb, odb).max(2) < top + FLOOR_DB
+    quiet = np.maximum(rdb, odb).max(2) < floor
     for v in (like, best, shift):
         v[gone[:, None] | quiet] = np.nan
     both = ~gone if (~gone).any() else np.ones(H, bool)
@@ -104,15 +115,41 @@ def measure(ref, ours, sr, times, *, bands=BANDS, length_ms=140, max_shift_ms=4.
 def level_gaps(m):
     """(gap, chance), both (bands, spans), dB: the typical difference, ours minus the reference, taken hit by hit, and how large
     it gets by chance alone (`match.chance`; infinite with fewer than `match.FEW` hits). Hits that only one recording plays are
-    left out. NaN where both lie under FLOOR_DB of the loudest."""
+    left out. NaN where both are too quiet to compare."""
     a, b = m["ref_db"], m["ours_db"]
     top = max(a.max(), b.max())
-    D = np.where(np.maximum(a, b) < top + FLOOR_DB, np.nan, np.maximum(b, top - 100) - np.maximum(a, top - 100))
+    D = np.where(np.maximum(a, b) < _floor(a, b), np.nan, np.maximum(b, top - 100) - np.maximum(a, top - 100))
     D[[v["hit"] for v in m["missing"]]] = np.nan
     with np.errstate(all="ignore"):
         gap = np.ma.median(np.ma.masked_invalid(D), axis=0).filled(np.nan)
     gap[np.isfinite(D).sum(0) * 2 <= len(D) - len(m["missing"])] = np.nan          # too quiet in most hits
     return gap, match.chance(D)
+
+
+def time_gap(m, j):
+    """(words, sure): what the hits together say about early and late in band `j`, ours against the reference.
+
+    "in time" needs three quarters of the hits to be so themselves. Early or late needs three quarters that are alike at some
+    time difference, and a typical one larger than chance makes it (`match.chance`). Fewer than `match.FEW` hits are listed."""
+    heard = np.isfinite(m["likeness"][:, j])
+    s, used = m["shift_ms"][heard, j], heard.sum()
+    alike = s[np.isfinite(s)]
+    if not used:
+        return "too quiet to compare", False
+    if used < match.FEW:
+        return ", ".join("not alike" if np.isnan(v) else _ms(v) for v in s), False
+    if len(alike) * 2 < used:
+        return f"not alike within ±{m['reach_ms'][j]:.1f} ms", True
+    if (abs(alike) < .1).sum() * 4 >= used * 3:
+        return "in time", True
+    mid = np.median(alike)
+    if len(alike) * 4 >= used * 3 and abs(mid) >= .05 and abs(mid) > match.chance(s[:, None])[0]:
+        return "ours " + _ms(mid), True
+    return "no one time difference", True
+
+
+def _ms(v):
+    return "in time" if abs(v) < .05 else f"{abs(v):.1f} ms {'late' if v > 0 else 'early'}"
 
 
 def draw(m, path=None, title="Do the waves swing together?", names=("reference", "ours"), labels=None):
@@ -151,11 +188,8 @@ def draw(m, path=None, title="Do the waves swing together?", names=("reference",
             ax.plot(t, w, color=c, lw=1.6, label=nm)
         ax.set(xlim=(0, t[-1]), yticks=[])
         ax.axhline(0, color="#3a3f4b", lw=.7, zorder=0)
-        s, used = m["shift_ms"][:, j], np.isfinite(m["likeness"][:, j]).sum()
-        s = s[np.isfinite(s)]
-        say = ("too quiet to compare" if not used else f"not alike within ±{m['reach_ms'][j]:.1f} ms" if len(s) * 2 < used else
-               "in time" if abs(np.median(s)) < .1 else f"ours {abs(np.median(s)):.1f} ms {'late' if np.median(s) > 0 else 'early'}")
-        ax.set_title(say, fontsize=11, color=fg, loc="right", pad=2)
+        say, sure = time_gap(m, j)
+        ax.set_title(say, fontsize=11, color=fg if sure else dim, loc="right", pad=2)
         if j == 0:
             for q in ax.legend(loc="lower left", bbox_to_anchor=(0, .97), ncol=2, frameon=False, fontsize=11, labelcolor=fg).get_texts():
                 q.set_parse_math(False)
