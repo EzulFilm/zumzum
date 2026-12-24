@@ -148,7 +148,9 @@ CHECKS = {
                "params": {"at": sel(None, "a sel name"), "target_db": num(-120, 60, None, "requested change"),
                           "tol_db": num(0, 40, 3, "how close")}},
     "keep": {"about": "energy in the selection stayed within tol_db, in every octave band of it that holds sound",
-             "params": {"at": sel(None, "a sel name"), "tol_db": num(0, 20, 1, "largest change allowed")}},
+             "params": {"at": sel(None, "a sel name"), "tol_db": num(0, 20, 1, "largest change allowed"),
+                        "noise": sel(OPTIONAL, "a sel holding noise only (a pause); then only the sound that stands 6 dB "
+                                               "or more over that noise is judged, so noise that goes down does not count")}},
     "untouched": {"about": "what changed inside the selection is at most max_db relative to what was there",
                   "params": {"at": sel(None, "a sel name"), "max_db": num(-120, 0, -40, "difference / original")}},
     "hum_drop": {"about": "tonal hum at f0 and its harmonics (energy above the neighbouring bins) fell by min_db, or "

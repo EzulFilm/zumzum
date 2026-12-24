@@ -10,6 +10,10 @@ What changed in Zumzum, newest first. The language version stays 0.1 until its f
 - [examples/look.zz](examples/look.zz) changes nothing and draws the sheet, to find times and pitches before you write
   a program. `convert.py --removed removed.wav` also writes what the program took out, so that you can hear whether
   parts of what you wanted to keep are in it.
+- The check `keep` takes `noise: <a pause>`. It then judges only the sound that stands 6 dB or more over that noise. Before,
+  noise that lay under a voice and went down counted as a loss of the voice, and good results failed. We tried it on
+  six readings mixed with a real fan, where the clean voice is known: 24 results, half of them damaged on purpose. With a
+  limit of 2 dB it was right each time, and without `noise` it called four good ones damaged.
 - `tools/measure.py` prints the numbers of a recording, or of two side by side: loudness, noise floor, quiet spans, level
   per octave and the loudest moments. It changes nothing.
 - [AGENTS.md](AGENTS.md) tells an AI chat how to clean a recording with Zumzum, step by step.

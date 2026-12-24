@@ -53,12 +53,15 @@ node clean = denoise(mode: logmmse, profile: noise, reduce_db: 15)
 layer main = clean
 
 check noise_down = drop(at: pause, min_db: 10)
-check voice_kept = keep(at: voice, tol_db: 2)
+check voice_kept = keep(at: voice, tol_db: 2, noise: pause)
 ```
 
 Put in your own times. The noise span decides most. A single word inside it is enough, and the program takes the voice for
 noise; half a second without speech is better than three seconds with a breath in them. The other settings matter less:
 10 to 20 for `reduce_db` is the usual range, and a little even noise left over sounds better than a watery voice.
+
+`noise: pause` in the last line matters. With it, the check judges only the sound that stands clearly over the noise, which is
+the voice. Without it, noise that lies under the voice and goes down counts as a loss of the voice, and a good result fails.
 
 | Fault | Start from |
 |---|---|
@@ -73,25 +76,29 @@ other voices, music and traffic can't be taken out with this.
 ## 4. Run it and read the result
 
 ```
-python tools/convert.py work/fan.zz talk.m4a talk_clean.m4a --sheet work/sheet.png --removed work/removed.wav
+python tools/convert.py work/fan.zz talk.m4a work/talk_clean.m4a --sheet work/sheet.png --removed work/removed.wav
 ```
+
+Work in `work` and copy only the finished file beside the original.
 
 It prints one line for each check. The exit code is 0 only when all pass and no damage was found.
 
-- `keep` fails: the voice lost too much. Look first whether somebody speaks in the noise span, then lower `reduce_db`.
+- `keep` fails: the voice lost too much. Look first whether somebody speaks in the noise span, then lower `reduce_db`. In a
+  loud noise some loss can't be avoided; then say how much it is.
 - A line ends with a moment, such as `at 5.24 s it is -13.3 dB`: look there in the sheet. In a gap between two words that is
   the noise going down. In the middle of a word it is damage.
-- `drop` fails: the noise in the pause may be another one than in the noise span. Try a span closer to it.
+- `drop` fails: the noise in the pause may be another one than in the noise span, such as a fan that
+  turns. Try a span closer to it.
 - `DAMAGE ... it took programme`: a low cut took more than a steady rumble. It can be the voice, or a rumble that comes and
   goes. Compare the moments with the words, and tell the person about the line either way.
 
 ## 5. Loudness, if they want to publish it
 
-`python tools/fix.py --list` shows the targets, `python tools/fix.py --spec podcast-apple talk_clean.m4a work/out` makes the
+`python tools/fix.py --list` shows the targets, `python tools/fix.py --spec podcast-apple work/talk_clean.m4a work/out` makes the
 file and checks it after encoding. It uses one gain for everything and doesn't limit peaks. When a few loud moments leave
 too little room, it says how far the file fell short. Then:
 
-1. `python tools/measure.py talk_clean.m4a --over -7` lists those moments. The limit is the true peak you may have (-1) minus
+1. `python tools/measure.py work/talk_clean.m4a --over -7` lists those moments. The limit is the true peak you may have (-1) minus
    the gain you still need.
 2. Turn each one down in a program by what it is over, and one more. Start 0.02 s earlier and end 0.02 s later than the
    list says: `sel p1 = time(t_s: 8.30..8.46, feather_ms: 15)` and `node down1 = gain(db: -3) at p1`. Moments with the same gain can share one selection: `time(...) or time(...)`. Put

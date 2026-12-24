@@ -356,6 +356,6 @@ def _sel_uses(prog):
                 used.add(v.name)
     for _, c, _, _ in prog.checks:
         for k, v, _ in c.args:
-            if k == "at" and isinstance(v, L.Ident):
+            if k in ("at", "noise") and isinstance(v, L.Ident):
                 used.add(v.name)
     return used

@@ -62,3 +62,27 @@ def test_its_way_to_turn_moments_down_is_a_valid_program():
              re.search(r"`(node down1 = [^`]*)`", TEXT)[1], "node down2 = gain(db: -2) at p1",
              re.search(r"`(layer main = down1[^`]*)`", TEXT)[1]]
     assert check("\n".join(lines) + "\n").layers == [("main", ["down1", "down2"])]
+
+
+def test_keep_with_a_noise_judges_the_voice_and_not_the_noise_under_it():
+    from zumzum.checker import check
+    from zumzum.errors import CheckError
+    from zumzum.engine import render
+    from zumzum.measure import run_checks
+    clean, noisy = talk()
+
+    def result(node, noise=", noise: pause", x=noisy):
+        prog = check("zumzum 0.1\nsel pause = time(t_s: 12.3..12.9)\nsel fan = time(t_s: 0.3..2.7)\nsel voice = band(f_hz: 200..4000)\n"
+                     f"node a = {node}\nlayer main = a\ncheck k = keep(at: voice, tol_db: 2{noise})\n", duration=len(x) / SR, sr=SR)
+        return run_checks(prog, x[None], render(prog, x[None], SR)[0], SR)[0]
+    few = np.arange(len(clean)) < 4.5 * SR                          # a few words, then a long stretch of the noise alone
+    loud = clean * few + (noisy - clean) * 2
+    good = "denoise(mode: logmmse, profile: fan, reduce_db: 15)"
+    plain, fair = result(good, "", loud), result(good, x=loud)
+    assert abs(plain["value"]) > 2 > abs(fair["value"]) and fair["pass"] and "6 dB or more over the noise in pause" in fair["text"]
+    assert result("gain(db: -3) at voice")["value"] == pytest.approx(-3, abs=.05)      # a loss of the voice itself is seen in full
+    assert not result("denoise(mode: logmmse, profile_t_s: 3.3..5.7, reduce_db: 15)")["pass"]
+    nothing = result("gain(db: 0)", x=noisy - clean)
+    assert not nothing["pass"] or abs(nothing["value"]) < .01       # noise alone: chance cells or none, never a loss
+    with pytest.raises(CheckError, match="no sel named"):
+        check("zumzum 0.1\nsel v = band(f_hz: 200..400)\nnode a = gain(db: 0)\nlayer main = a\ncheck k = keep(at: v, noise: no)\n")

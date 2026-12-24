@@ -204,6 +204,18 @@ def filled_regions(Pa, M, times, freqs, context_s):
     return out
 
 
+OVER_NOISE_DB = 6.0
+
+
+def over_noise(Pb, M, W):
+    """The cells of M that stand OVER_NOISE_DB or more over a noise before the edit. The noise is the mean power per bin of the
+    cells of W; a bin that W does not hold is left out. A change of these cells is a change of the sound itself: at 6 dB the
+    noise is a fifth of the power, and where the sound is louder still less."""
+    n = W.sum(axis=1)
+    N = (Pb * W).sum(axis=1) / np.maximum(n, 1)
+    return M * ((n > 0)[:, None] & (Pb > N[:, None] * 10 ** (OVER_NOISE_DB / 10)))
+
+
 def run_checks(prog, before, outputs, sr):
     results = []
     size, hop = prog.size, prog.hop
@@ -240,6 +252,10 @@ def run_checks(prog, before, outputs, sr):
                     r.update({"pass": v >= p["min_db"], "value": round(v, 2),
                               "text": f"{p['at']} went down {v:.1f} dB (needed >= {p['min_db']:g} dB)"})
                 else:
+                    judged = ""
+                    if p["noise"]:
+                        M = over_noise(Pb, M, core(sel_mask(prog.sels[p["noise"]], freqs, times), prog.overlap))
+                        judged = f", judged where it stands {OVER_NOISE_DB:g} dB or more over the noise in {p['noise']}"
                     worst, band = 0.0, None
                     eb_all = [(lo, (Pb * M)[(freqs >= lo) & (freqs < 2 * lo)].sum(),
                                (Pa * M)[(freqs >= lo) & (freqs < 2 * lo)].sum())
@@ -253,8 +269,13 @@ def run_checks(prog, before, outputs, sr):
                                 worst, band = dlt, lo
                     where = f" (worst: the octave from {band:g} Hz)" if band else ""
                     r.update({"pass": abs(worst) <= p["tol_db"], "value": round(worst, 2),
-                              "text": f"{p['at']} changed by {worst:+.2f} dB{where}, allowed +-{p['tol_db']:g} dB"
-                                      + odd_moment(Pb, Pa, M, times, np.abs, max(6, 2 * p["tol_db"]))})
+                              "text": f"{p['at']} changed by {worst:+.2f} dB{where}{judged}, allowed +-{p['tol_db']:g} dB"
+                                      + odd_moment(Pb, Pa, M, times, np.abs, max(6, 2 * p["tol_db"]),
+                                                   near_db=10.0 if judged else 20.0)})  # soft moments hold few cells then
+                    if judged and not M.any():
+                        r.update({"pass": False, "value": None, "valid": False,
+                                  "text": f"nothing in {p['at']} stands {OVER_NOISE_DB:g} dB over the noise in {p['noise']}, so there "
+                                          "is nothing to judge"})
         elif kind == "hum_drop" and np.atleast_2d(before).shape[1] < 4096:
             r.update({"pass": False, "value": 0.0,
                       "text": f"hum not measurable: the audio has {np.atleast_2d(before).shape[1]} samples, fewer than "
